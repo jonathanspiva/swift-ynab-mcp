@@ -3,7 +3,7 @@ import MCP
 
 public enum ServerInfo {
     public static let name = "ynab-mcp"
-    public static let version = "2.2.0"
+    public static let version = "3.0.0"
     public static let title = "YNAB"
     public static let summary = "Read and manage a YNAB (You Need A Budget) budget: accounts, categories, transactions, payees, scheduled transactions and spending reports."
 
