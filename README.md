@@ -162,7 +162,7 @@ Feature ideas and conventions borrowed from two other community YNAB servers wor
 - [calebl/ynab-mcp-server](https://github.com/calebl/ynab-mcp-server) (TypeScript): read-only mode, spending and cash-flow reports, remote deployment
 - [oliverames/ynab-mcp-server](https://github.com/oliverames/ynab-mcp-server) (JavaScript): near-complete API coverage, write previews and undo, transfer and split handling
 
-YNAB also publishes an [official MCP server](https://support.ynab.com/en_us/mcp-S1wvNaXAMe) (hosted, OAuth sign-in). This project is an independent, local alternative and is not affiliated with YNAB.
+YNAB publishes an [official MCP server](https://support.ynab.com/en_us/mcp-S1wvNaXAMe) (hosted, OAuth sign-in), and most people, likely nearly everyone, should use that one. This project is an independent, local alternative for people who want a server on their own machine with their own API token. It is not affiliated with YNAB.
 
 ## License
 
