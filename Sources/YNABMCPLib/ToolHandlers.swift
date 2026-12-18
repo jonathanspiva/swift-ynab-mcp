@@ -23,9 +23,9 @@ public struct ToolSpec: Sendable {
         annotations.title = title
         self.tool = Tool(
             name: name,
-            title: title,
             description: description,
             inputSchema: inputSchema,
+            title: title,
             annotations: annotations
         )
         self.handler = handler
@@ -73,11 +73,11 @@ public enum ToolHandlers {
     // MARK: - Results
 
     static func textResult(_ text: String) -> CallTool.Result {
-        CallTool.Result(content: [.text(text: text, annotations: nil, _meta: nil)])
+        CallTool.Result(content: [.text(text)])
     }
 
     static func errorResult(_ text: String) -> CallTool.Result {
-        CallTool.Result(content: [.text(text: text, annotations: nil, _meta: nil)], isError: true)
+        CallTool.Result(content: [.text(text)], isError: true)
     }
 
     // MARK: - Parameter Helpers
