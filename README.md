@@ -1,8 +1,8 @@
 # YNAB MCP Server
 
 [![CI](https://github.com/jonathanspiva/swift-ynab-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/jonathanspiva/swift-ynab-mcp/actions/workflows/ci.yml)
-[![Swift 6.2](https://img.shields.io/badge/Swift-6.2-orange.svg)](https://swift.org)
-[![macOS 26+](https://img.shields.io/badge/macOS-26+-blue.svg)](https://developer.apple.com/macos/)
+[![Swift 6.4](https://img.shields.io/badge/Swift-6.4-orange.svg)](https://swift.org)
+[![macOS 27+](https://img.shields.io/badge/macOS-27+-blue.svg)](https://developer.apple.com/macos/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Built with Claude Code](https://img.shields.io/badge/Built%20with-Claude%20Code-cc785c)](https://claude.ai/code)
 
@@ -57,8 +57,8 @@ Write tools are hidden entirely when `YNAB_READ_ONLY` is set.
 
 ## Requirements
 
-- macOS 26+ (developed on macOS 27 with Swift 6.4)
-- Swift 6.2+
+- macOS 27+
+- Swift 6.4+
 - A [YNAB Personal Access Token](https://app.ynab.com/settings/developer)
 
 ## Build
