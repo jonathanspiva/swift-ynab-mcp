@@ -1,11 +1,12 @@
 import Foundation
 import MCP
+import FoundationModels
 import SwiftYNAB
 
 extension ToolHandlers {
 
     /// Creates new data; calling twice creates two records.
-    static let createAnnotations = Tool.Annotations(
+    static let createAnnotations = MCP.Tool.Annotations(
         readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: false,
@@ -13,7 +14,7 @@ extension ToolHandlers {
     )
 
     /// Sets fields to given values; repeating the same call has no further effect.
-    static let updateAnnotations = Tool.Annotations(
+    static let updateAnnotations = MCP.Tool.Annotations(
         readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: true,
@@ -21,7 +22,7 @@ extension ToolHandlers {
     )
 
     /// Removes data that can't be restored through the API.
-    static let deleteAnnotations = Tool.Annotations(
+    static let deleteAnnotations = MCP.Tool.Annotations(
         readOnlyHint: false,
         destructiveHint: true,
         idempotentHint: true,
@@ -44,21 +45,22 @@ extension ToolHandlers {
         name: "delete_transaction",
         title: "Delete transaction",
         description: "Permanently delete one transaction (and its split lines). Deleting one side of a transfer deletes both sides. Confirm with the user first; this can't be undone through the API.",
-        inputSchema: Schema.object(
-            ["plan_id": Schema.planId, "transaction_id": Schema.string("Transaction ID")],
-            required: ["transaction_id"]
-        ),
-        annotations: deleteAnnotations
-    ) { args, client in
-        let transactionId = try requireString(args, key: "transaction_id")
-        let deleted = try await client.deleteTransaction(
-            planId: planId(args, client: client),
-            transactionId: transactionId
-        )
-        guard let deleted else {
-            return textResult("# Transaction Deleted\n\n- **ID**: `\(transactionId)`")
+        annotations: deleteAnnotations,
+        input: TransactionIdArgs.self,
+        output: DeletedOut.self
+    ) { args, runtime in
+        let client = runtime.client
+        let transactionId = try required(args.transaction_id, "transaction_id")
+        let planId = planId(args.plan_id, client: client)
+        guard await runtime.confirm("Permanently delete transaction \(transactionId)? This can't be undone.") != .declined else {
+            throw YNABMCPError.declinedByUser(action: "Deleting transaction \(transactionId)")
         }
-        return textResult(Formatters.formatTransactionDetail(deleted, heading: "Transaction Deleted"))
+        let deleted = try await client.deleteTransaction(planId: planId, transactionId: transactionId)
+        let data = DeletedOut(id: transactionId)
+        guard let deleted else {
+            return ToolOutput(text: "# Transaction Deleted\n\n- **ID**: `\(transactionId)`", data: data)
+        }
+        return ToolOutput(text: Formatters.formatTransactionDetail(deleted, heading: "Transaction Deleted"), data: data)
     }
 
     // MARK: - Transactions
