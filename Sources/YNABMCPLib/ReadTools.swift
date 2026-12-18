@@ -1,10 +1,11 @@
 import Foundation
 import MCP
+import FoundationModels
 import SwiftYNAB
 
 extension ToolHandlers {
 
-    static let readOnlyAnnotations = Tool.Annotations(
+    static let readOnlyAnnotations = MCP.Tool.Annotations(
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
@@ -38,9 +39,11 @@ extension ToolHandlers {
         name: "list_plans",
         title: "List plans",
         description: "List all YNAB plans (budgets) with names, IDs, and currency. Most tools default to the last-used plan, so this is only needed when working with more than one.",
-        inputSchema: Schema.object([:]),
-        annotations: readOnlyAnnotations
-    ) { _, client in
+        annotations: readOnlyAnnotations,
+        input: NoInput.self,
+        output: PlanListOut.self
+    ) { _, runtime in
+        let client = runtime.client
         let plans = try await client.listPlans()
         var lines: [String] = ["# YNAB Plans\n"]
         for plan in plans {
@@ -52,7 +55,18 @@ extension ToolHandlers {
             }
         }
         lines.append("\nDefault plan for tool calls: `\(client.defaultPlanId)`")
-        return textResult(lines.joined(separator: "\n"))
+        let data = PlanListOut(
+            plans: plans.map {
+                PlanOut(
+                    id: $0.id,
+                    name: $0.name,
+                    currency: $0.currencyFormat?.isoCode,
+                    last_modified: $0.lastModifiedOn.map { "\($0)" }
+                )
+            },
+            default_plan_id: client.defaultPlanId
+        )
+        return ToolOutput(text: lines.joined(separator: "\n"), data: data)
     }
 
     static let getPlanSummary = ToolSpec(
@@ -83,17 +97,17 @@ extension ToolHandlers {
         name: "list_accounts",
         title: "List accounts",
         description: "List accounts in a plan with IDs, type, balances, and on-budget status. Closed accounts are hidden unless include_closed is true.",
-        inputSchema: Schema.object([
-            "plan_id": Schema.planId,
-            "include_closed": Schema.boolean("Include closed accounts (default false)"),
-        ]),
-        annotations: readOnlyAnnotations
-    ) { args, client in
-        let includeClosed = try optionalBool(args, key: "include_closed") ?? false
-        let accounts = try await client.listAccounts(planId: planId(args, client: client))
+        annotations: readOnlyAnnotations,
+        input: ListAccountsArgs.self,
+        output: AccountListOut.self
+    ) { args, runtime in
+        let client = runtime.client
+        let includeClosed = args.include_closed ?? false
+        let accounts = try await client.listAccounts(planId: planId(args.plan_id, client: client))
+            .filter { !$0.deleted && (includeClosed || !$0.closed) }
 
         var lines: [String] = ["# Accounts\n"]
-        for account in accounts where !account.deleted && (includeClosed || !account.closed) {
+        for account in accounts {
             let status = account.closed ? " (CLOSED)" : ""
             let balance = Formatters.money(account.balance, formatted: account.balanceFormatted)
             lines.append("- **\(account.name)**\(status): \(balance)")
@@ -109,7 +123,21 @@ extension ToolHandlers {
             }
             lines.append("  ID: `\(account.id)`")
         }
-        return textResult(lines.joined(separator: "\n"))
+        let data = AccountListOut(accounts: accounts.map { account in
+            AccountOut(
+                id: account.id,
+                name: account.name,
+                type: account.type.rawValue,
+                on_budget: account.onBudget,
+                closed: account.closed,
+                balance: Formatters.units(account.balance),
+                cleared_balance: Formatters.units(account.clearedBalance),
+                uncleared_balance: Formatters.units(account.unclearedBalance),
+                last_reconciled_at: account.lastReconciledAt.map { "\($0)" },
+                import_error: account.directImportInError == true
+            )
+        })
+        return ToolOutput(text: lines.joined(separator: "\n"), data: data)
     }
 
     // MARK: - Categories
@@ -250,17 +278,16 @@ extension ToolHandlers {
         name: "get_transaction",
         title: "Get transaction",
         description: "Full details for one transaction, including account, payee and category IDs, flag, memo, and split lines.",
-        inputSchema: Schema.object(
-            ["plan_id": Schema.planId, "transaction_id": Schema.string("Transaction ID")],
-            required: ["transaction_id"]
-        ),
-        annotations: readOnlyAnnotations
-    ) { args, client in
+        annotations: readOnlyAnnotations,
+        input: TransactionIdArgs.self,
+        output: TransactionOut.self
+    ) { args, runtime in
+        let client = runtime.client
         let txn = try await client.getTransaction(
-            planId: planId(args, client: client),
-            transactionId: try requireString(args, key: "transaction_id")
+            planId: planId(args.plan_id, client: client),
+            transactionId: try required(args.transaction_id, "transaction_id")
         )
-        return textResult(Formatters.formatTransactionDetail(txn))
+        return ToolOutput(text: Formatters.formatTransactionDetail(txn), data: TransactionOut(txn))
     }
 
     static let getTransactionsByPayee = ToolSpec(

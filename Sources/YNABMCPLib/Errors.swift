@@ -7,6 +7,7 @@ public enum YNABMCPError: Error, LocalizedError, CustomStringConvertible, Equata
     case invalidParameter(String, detail: String)
     case readOnlyMode(tool: String)
     case unexpectedResponse(String)
+    case declinedByUser(action: String)
 
     public var description: String {
         switch self {
@@ -18,6 +19,8 @@ public enum YNABMCPError: Error, LocalizedError, CustomStringConvertible, Equata
             return "Invalid parameter '\(name)': \(detail)"
         case .readOnlyMode(let tool):
             return "'\(tool)' modifies YNAB data, but this server is running with YNAB_READ_ONLY enabled."
+        case .declinedByUser(let action):
+            return "\(action) was declined by the user. Nothing was changed."
         case .unexpectedResponse(let detail):
             return "Unexpected response from YNAB: \(detail)"
         }
@@ -37,6 +40,26 @@ public enum ErrorFormatter {
         default:
             return error.localizedDescription
         }
+    }
+
+    /// Message for arguments that did not decode into a tool's input type.
+    static func argumentMessage(for error: Error, tool: String) -> String {
+        let detail: String
+        switch error {
+        case let error as DecodingError:
+            switch error {
+            case .keyNotFound(let key, _):
+                detail = "missing required parameter '\(key.stringValue)'"
+            case .typeMismatch(_, let context), .valueNotFound(_, let context), .dataCorrupted(let context):
+                let path = context.codingPath.map(\.stringValue).joined(separator: ".")
+                detail = path.isEmpty ? context.debugDescription : "'\(path)': \(context.debugDescription)"
+            @unknown default:
+                detail = error.localizedDescription
+            }
+        default:
+            detail = String(describing: error)
+        }
+        return "Invalid arguments for \(tool): \(detail). Check the tool's input schema."
     }
 
     static func message(for error: SwiftYNABError) -> String {

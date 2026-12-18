@@ -4,6 +4,8 @@ import MCP
 public enum ServerInfo {
     public static let name = "ynab-mcp"
     public static let version = "2.2.0"
+    public static let title = "YNAB"
+    public static let summary = "Read and manage a YNAB (You Need A Budget) budget: accounts, categories, transactions, payees, scheduled transactions and spending reports."
 
     /// Sent to the client at initialize time; Claude Code shows this to the model alongside the tools.
     public static func instructions(readOnly: Bool, defaultPlanId: String) -> String {
@@ -57,28 +59,21 @@ public func startServer(config: ServerConfig) async throws {
         defaultPlanId: config.defaultPlanId
     )
     let server = Server(
-        name: ServerInfo.name,
-        version: ServerInfo.version,
+        info: Implementation(
+            name: ServerInfo.name,
+            version: ServerInfo.version,
+            title: ServerInfo.title,
+            description: ServerInfo.summary
+        ),
         instructions: ServerInfo.instructions(readOnly: config.readOnly, defaultPlanId: config.defaultPlanId),
-        capabilities: .init(tools: .init(listChanged: false))
+        capabilities: [.tools(listChanged: false)]
     )
 
-    // Register handlers before starting so they're ready when the client connects.
-    let tools = ToolHandlers.tools(readOnly: config.readOnly)
-    await server.setHandler(for: ListTools.self) { _, _ in
-        ListTools.Result(tools: tools)
-    }
-    await server.setHandler(for: CallTool.self) { params, _ in
-        await ToolHandlers.handleCall(
-            name: params.name,
-            arguments: params.arguments,
-            client: client,
-            readOnly: config.readOnly
-        )
-    }
+    // Register tools before starting so they're ready when the client connects.
+    await ToolHandlers.register(on: server, client: client, readOnly: config.readOnly)
 
     try await server.start(transport: StdioTransport())
-    log("started v\(ServerInfo.version) (\(config.readOnly ? "read-only" : "read-write"), \(tools.count) tools)")
+    log("started v\(ServerInfo.version) (\(config.readOnly ? "read-only" : "read-write"), \(ToolHandlers.specs(readOnly: config.readOnly).count) tools)")
     try await server.waitUntilFinished()
 }
 
