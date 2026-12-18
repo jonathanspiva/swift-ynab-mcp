@@ -23,7 +23,7 @@
 - [ ] Bulk delete transactions (too destructive for an MCP tool)
 
 ## Done
-- [x] Compile on Swift 6.4 (swift-sdk 0.12.1, SwiftyNAB 5.1)
+- [x] Compile on Swift 6.4 (swift-sdk 1.0.0, SwiftyNAB 5.1)
 - [x] Adopt YNAB "plans" API naming; `plan_id` optional with `last-used` default and `YNAB_PLAN_ID`
 - [x] `YNAB_READ_ONLY` mode
 - [x] Server instructions, tool titles, accurate annotations, strict schemas

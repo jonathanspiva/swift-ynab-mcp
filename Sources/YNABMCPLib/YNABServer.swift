@@ -65,10 +65,10 @@ public func startServer(config: ServerConfig) async throws {
 
     // Register handlers before starting so they're ready when the client connects.
     let tools = ToolHandlers.tools(readOnly: config.readOnly)
-    await server.withMethodHandler(ListTools.self) { _ in
+    await server.setHandler(for: ListTools.self) { _, _ in
         ListTools.Result(tools: tools)
     }
-    await server.withMethodHandler(CallTool.self) { params in
+    await server.setHandler(for: CallTool.self) { params, _ in
         await ToolHandlers.handleCall(
             name: params.name,
             arguments: params.arguments,
@@ -79,7 +79,7 @@ public func startServer(config: ServerConfig) async throws {
 
     try await server.start(transport: StdioTransport())
     log("started v\(ServerInfo.version) (\(config.readOnly ? "read-only" : "read-write"), \(tools.count) tools)")
-    await server.waitUntilCompleted()
+    try await server.waitUntilFinished()
 }
 
 /// Log to stderr (stdout is reserved for JSON-RPC).
