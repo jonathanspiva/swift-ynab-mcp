@@ -7,12 +7,13 @@
 - [ ] Delta sync / short-lived cache via `server_knowledge` to save rate-limit budget
 - [ ] MCP prompts (e.g. payee cleanup with the naming conventions) and resources (accounts, categories)
 - [ ] Add payee auto-rename rules (e.g., import payee matching patterns)
-- [ ] Raise manifest floor to Swift 6.4 / macOS 27 once GitHub ships a macOS 27 runner
+- [ ] Raise manifest floor to Swift 6.4 / macOS 27 (the `xcode-27` runner is GA and now runs in CI alongside macos-26; raise the floor when macOS 26 support is no longer wanted)
 
 ## Never
 - [ ] Bulk delete transactions (too destructive for an MCP tool)
 
 ## Done
+- [x] Dependency audit (2026-12-17): swift-sdk 1.0.0, swiftynab 5.1.0 and all transitive packages at latest; actions/checkout v5 to v7; local toolchain Swift 6.4.4
 - [x] Pre-commit hook no longer produces empty commits: trufflehog runs with GIT_INDEX_FILE, GIT_DIR and GIT_WORK_TREE unset (the hook lives in .git/hooks, not tracked) (2026-12-17)
 - [x] `list_transactions` filters (`exclude_transfers`, `exclude_reconciliation`, `on_budget_only`) and `sort_by`; `get_account`; `move_category_assigned` (2026-12-17)
 - [x] Live check of the typed-tools build (2026-12-17): all 13 read tools, create, update, bulk update (memo) and delete on a throwaway transaction
