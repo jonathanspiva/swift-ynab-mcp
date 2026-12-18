@@ -32,6 +32,7 @@ Every tool takes an optional `plan_id`. When it's omitted the server uses your l
 | `list_scheduled_transactions` | Upcoming scheduled transactions |
 | `spending_report` | Spending over a date range by category, category group, payee, or month (splits broken out, transfers excluded, income shown separately) |
 | `monthly_trends` | Month-by-month income, assigned, activity, Ready to Assign, and age of money, with averages |
+| `recurring_charges` | Charges and deposits that repeat on a schedule (subscriptions, loan payments, payroll), with cadence, typical amount, next expected date and monthly equivalent |
 
 ### Write Tools (12)
 

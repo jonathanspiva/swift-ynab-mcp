@@ -22,6 +22,7 @@ struct ToolHandlersTests {
         "list_scheduled_transactions",
         "spending_report",
         "monthly_trends",
+        "recurring_charges",
     ]
 
     static let writeToolNames: Set<String> = [
