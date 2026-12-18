@@ -8,13 +8,8 @@ on:
 
 jobs:
   build-and-test:
-    # macos-26 proves the manifest floor (tools 6.2, macOS 26) still builds;
-    # xcode-27 is the newest hosted image (Swift 6.4, macOS 27), matching local development.
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [macos-26, xcode-27]
-    runs-on: ${{ matrix.runner }}
+    # xcode-27 is the hosted image with Swift 6.4 and macOS 27, the manifest floor.
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v7
       - name: Toolchain
