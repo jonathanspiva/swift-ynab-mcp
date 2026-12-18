@@ -17,6 +17,24 @@ enum FlagClearing {
         return Data(text.replacingOccurrences(of: #""flag_color":"""#, with: #""flag_color":null"#).utf8)
     }
 
+    private static let lastErrorLock = NSLock()
+    nonisolated(unsafe) private static var lastError: String?
+
+    /// Keep the body of the most recent failed response. SwiftYNAB drops it when the body is
+    /// not YNAB's standard error JSON, which leaves only "HTTP 400" to go on.
+    static func recordFailure(status: Int, body: Data) {
+        let text = String(data: body.prefix(500), encoding: .utf8) ?? ""
+        lastErrorLock.lock(); defer { lastErrorLock.unlock() }
+        lastError = text.isEmpty ? nil : "HTTP \(status): \(text)"
+    }
+
+    /// Body of the most recent failed response, if any.
+    static func takeLastFailure() -> String? {
+        lastErrorLock.lock(); defer { lastErrorLock.unlock() }
+        defer { lastError = nil }
+        return lastError
+    }
+
     /// A URLSession for SwiftYNAB that clears flags correctly.
     static func makeSession() -> URLSession {
         let configuration = URLSessionConfiguration.default
@@ -57,6 +75,9 @@ final class FlagNullingProtocol: URLProtocol, @unchecked Sendable {
                 return
             }
             if let response {
+                if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
+                    FlagClearing.recordFailure(status: http.statusCode, body: data ?? Data())
+                }
                 self.client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             }
             if let data { self.client?.urlProtocol(self, didLoad: data) }

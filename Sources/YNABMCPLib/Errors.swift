@@ -84,7 +84,8 @@ public enum ErrorFormatter {
             guard let hint = hint(forErrorId: detail.id) else { return base }
             return "\(base)\nHint: \(hint)"
         case .httpError(let statusCode):
-            let base = "YNAB returned HTTP \(statusCode)."
+            var base = "YNAB returned HTTP \(statusCode)."
+            if let body = FlagClearing.takeLastFailure() { base += " Response: \(body)" }
             guard let hint = hint(forErrorId: String(statusCode)) else { return base }
             return "\(base)\nHint: \(hint)"
         case .decodingFailure(let message):
