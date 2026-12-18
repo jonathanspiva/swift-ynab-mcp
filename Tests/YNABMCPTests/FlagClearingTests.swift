@@ -40,11 +40,34 @@ struct FlagClearingTests {
         #expect(FlagClearing.rewrite(bytes) == bytes)
     }
 
-    @Test("SwiftYNAB's real encoding of a cleared flag is what the rewrite expects")
+    @Test("SwiftYNAB's real, pretty-printed encoding of a cleared flag is rewritten")
     func matchesSwiftYNABEncoding() throws {
+        // Same settings as SwiftYNAB's Serializer: snake case and pretty printed, which puts
+        // spaces around the colon.
         let encoder = JSONEncoder()
         encoder.keyEncodingStrategy = .convertToSnakeCase
-        let body = try encoder.encode(["flag_color": ""])
-        #expect(String(data: FlagClearing.rewrite(body), encoding: .utf8) == #"{"flag_color":null}"#)
+        encoder.outputFormatting = .prettyPrinted
+        let body = try encoder.encode(["transaction": ["flag_color": "", "memo": "hi"]])
+        let text = String(data: body, encoding: .utf8) ?? ""
+        #expect(text.contains(#""flag_color" : """#), "test assumes SwiftYNAB's spaced format")
+        let out = String(data: FlagClearing.rewrite(body), encoding: .utf8) ?? ""
+        #expect(out.contains(#""flag_color" : null"#))
+        #expect(!out.contains(#""flag_color" : """#))
+        #expect(out.contains(#""memo" : "hi""#))
+    }
+
+    @Test("Pretty-printed bulk bodies are rewritten and real colors kept")
+    func prettyBulk() {
+        let json = """
+        {
+          "transactions" : [
+            { "id" : "a", "flag_color" : "" },
+            { "id" : "b", "flag_color" : "red" }
+          ]
+        }
+        """
+        let out = rewritten(json)
+        #expect(out.contains(#""flag_color" : null"#))
+        #expect(out.contains(#""flag_color" : "red""#))
     }
 }
