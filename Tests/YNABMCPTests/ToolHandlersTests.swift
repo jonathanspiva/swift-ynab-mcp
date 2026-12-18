@@ -10,6 +10,7 @@ struct ToolHandlersTests {
     static let readToolNames: Set<String> = [
         "list_plans",
         "list_accounts",
+        "get_account",
         "list_categories",
         "get_plan_summary",
         "get_month_summary",
@@ -31,6 +32,7 @@ struct ToolHandlersTests {
         "rename_payee",
         "merge_payees",
         "set_category_assigned",
+        "move_category_assigned",
         "create_account",
         "reconcile_account",
         "create_scheduled_transaction",

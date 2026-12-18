@@ -6,12 +6,8 @@
 - [ ] Add `payee_id` parameter to `update_transaction` and `create_transaction` (enables creating proper transfers between accounts, e.g. linking a withdrawal to a tracking account)
 - [ ] Transfers by account: `transfer_to_account_id` that resolves the account's transfer payee
 - [ ] Split transactions: create, read, and update subtransactions
-- [ ] Add filters to `list_transactions`: `exclude_transfers`, `exclude_reconciliation`, `on_budget_only` (reduces noise when triaging uncategorized transactions)
-- [ ] Add `sort_by` parameter to `list_transactions` (e.g. sort by amount to find largest uncategorized transactions)
 - [ ] Add `delete_transaction` tool (soft delete via YNAB API)
 - [ ] Scheduled transaction writes (create, update, delete)
-- [ ] Add `get_account` tool for single account details
-- [ ] Move money between categories (`move_category_assigned`: one call, two category updates)
 - [ ] Spending summary tool (aggregate by payee or category over date range)
 - [ ] Reports: cash flow, recurring charge detection, scheduled balance forecast
 - [ ] `list_months` for month-over-month trends
@@ -23,6 +19,7 @@
 - [ ] Bulk delete transactions (too destructive for an MCP tool)
 
 ## Done
+- [x] `list_transactions` filters (`exclude_transfers`, `exclude_reconciliation`, `on_budget_only`) and `sort_by`; `get_account`; `move_category_assigned` (2026-12-17)
 - [x] Typed tools: `@Generable` input and output types derive the schemas, arguments decode automatically, results carry `structuredContent` plus markdown
 - [x] Register through the SDK's `addTool` registry (unknown tool is a -32602 protocol error; read-only mode never registers write tools)
 - [x] Confirm destructive actions (delete, merge) via MCP elicitation when the client supports it

@@ -21,6 +21,7 @@ Every tool takes an optional `plan_id`. When it's omitted the server uses your l
 | `list_plans` | List all plans with names, IDs, and currency |
 | `get_plan_summary` | Open account balances plus current-month category amounts |
 | `list_accounts` | Accounts with balances, type, and reconciliation status |
+| `get_account` | One account: type, balances, last reconciliation, bank import state |
 | `list_categories` | Category groups and categories with IDs and amounts |
 | `get_month_summary` | Income, assigned, activity, Ready to Assign, and per-category breakdown for a month |
 | `list_transactions` | Transactions by date range, account, category, or `unapproved`/`uncategorized`, including the original bank payee string when it differs |
@@ -43,6 +44,7 @@ Every tool takes an optional `plan_id`. When it's omitted the server uses your l
 | `rename_payee` | Rename a payee everywhere it is used (does not merge duplicates) |
 | `merge_payees` | Move every transaction from one or more payees to another (`dry_run` to preview) |
 | `set_category_assigned` | Set a category's assigned amount for a month |
+| `move_category_assigned` | Move money between two categories for a month |
 | `create_account` | Create an unlinked on-budget or tracking account |
 | `reconcile_account` | Reconcile to a statement balance: add a balance adjustment if needed and lock cleared transactions (`dry_run` to preview) |
 | `create_scheduled_transaction` | Schedule a future or recurring transaction or transfer |
