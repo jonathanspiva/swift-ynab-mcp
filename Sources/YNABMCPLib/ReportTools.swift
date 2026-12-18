@@ -1,5 +1,6 @@
 import Foundation
 import MCP
+import FoundationModels
 import SwiftYNAB
 
 extension ToolHandlers {
@@ -12,30 +13,20 @@ extension ToolHandlers {
         name: "spending_report",
         title: "Spending report",
         description: "Spending over a date range grouped by category, category_group, payee, or month, with outflow, inflow (refunds), net, and share of spending. Splits are broken out by line; transfers between budget accounts and tracking-account activity are excluded; income to Ready to Assign is shown separately. Defaults to the current month by category. Uses 2-3 API requests.",
-        inputSchema: Schema.object([
-            "plan_id": Schema.planId,
-            "since_date": Schema.date("Start of the range (default: first day of the current month)"),
-            "until_date": Schema.date("End of the range (default: today)"),
-            "group_by": Schema.string("How to group (default category)", oneOf: ReportGrouping.allCases.map(\.rawValue)),
-            "account_id": Schema.string("Only this account"),
-            "limit": Schema.integer("Maximum rows (default \(defaultReportRows)); the rest are summed into one line", minimum: 1, maximum: 500),
-        ]),
-        annotations: readOnlyAnnotations
-    ) { args, client in
-        let planId = planId(args, client: client)
-        let since = try optionalDate(args, key: "since_date") ?? parseDate(Reports.monthStart(Date()))!
-        let until = try optionalDate(args, key: "until_date")
-        let limit = try boundedLimit(args, default: defaultReportRows, max: 500)
-        let rawGroup = args["group_by"]?.stringValue ?? ReportGrouping.category.rawValue
-        guard let groupBy = ReportGrouping(rawValue: rawGroup) else {
-            throw YNABMCPError.invalidParameter(
-                "group_by", detail: "'\(rawGroup)' is not one of \(ReportGrouping.allCases.map(\.rawValue).joined(separator: ", "))"
-            )
-        }
+        annotations: readOnlyAnnotations,
+        input: SpendingReportArgs.self,
+        output: SpendingReportOut.self
+    ) { args, runtime in
+        let client = runtime.client
+        let planId = planId(args.plan_id, client: client)
+        let since = try optionalDate(args.since_date, "since_date") ?? parseDate(Reports.monthStart(Date()))!
+        let until = try optionalDate(args.until_date, "until_date")
+        let limit = try boundedLimit(args.limit, default: defaultReportRows, max: 500)
+        let groupBy = (args.group_by ?? .category).grouping
 
         async let transactionsTask = client.listTransactions(
             planId: planId,
-            accountId: args["account_id"]?.stringValue,
+            accountId: args.account_id,
             query: TransactionQuery(sinceDate: since, untilDate: until)
         )
         async let accountsTask = client.listAccounts(planId: planId)
@@ -55,7 +46,51 @@ extension ToolHandlers {
             groupNames: groupNames
         )
         let title = "# Spending by \(groupBy.rawValue.replacingOccurrences(of: "_", with: " ")) \(describeRange(since: since, until: until))\n"
-        return textResult(formatSpendingReport(report, title: title, limit: limit))
+        let data = spendingReportOut(report, groupBy: groupBy, since: since, until: until, limit: limit)
+        return ToolOutput(text: formatSpendingReport(report, title: title, limit: limit), data: data)
+    }
+
+    /// Structured twin of `formatSpendingReport`: same limit, same "(N more)" roll-up and share rule.
+    static func spendingReportOut(
+        _ report: SpendingReport,
+        groupBy: ReportGrouping,
+        since: Date,
+        until: Date?,
+        limit: Int
+    ) -> SpendingReportOut {
+        let spent = report.rows.reduce(0) { $0 + max(0, -$1.net) }
+        func out(_ row: ReportRow) -> SpendingRowOut {
+            SpendingRowOut(
+                group: row.key,
+                outflow: Formatters.units(row.outflow),
+                inflow: Formatters.units(row.inflow),
+                net: Formatters.units(row.net),
+                share_percent: spent > 0 && row.net < 0 ? Double(-row.net) / Double(spent) * 100 : nil,
+                transactions: row.count
+            )
+        }
+        var shown = report.rows.prefix(limit).map(out)
+        let rest = report.rows.dropFirst(limit)
+        if !rest.isEmpty {
+            var other = ReportRow(key: "(\(rest.count) more)")
+            for row in rest {
+                other.outflow += row.outflow
+                other.inflow += row.inflow
+                other.count += row.count
+            }
+            shown.append(out(other))
+        }
+        return SpendingReportOut(
+            group_by: groupBy.rawValue,
+            since_date: isoDay(since),
+            until_date: until.map(isoDay),
+            total_outflow: Formatters.units(report.totalOutflow),
+            total_inflow: Formatters.units(report.totalInflow),
+            total_net: Formatters.units(report.totalNet),
+            income: Formatters.units(report.income),
+            rows: shown,
+            truncated: !rest.isEmpty
+        )
     }
 
     static func formatSpendingReport(_ report: SpendingReport, title: String, limit: Int) -> String {
@@ -102,24 +137,45 @@ extension ToolHandlers {
         name: "monthly_trends",
         title: "Monthly trends",
         description: "Month-by-month income, assigned, activity (spending), Ready to Assign, and age of money, with averages. One API request covers any range. Defaults to the last 12 months.",
-        inputSchema: Schema.object([
-            "plan_id": Schema.planId,
-            "since_month": Schema.string("First month as YYYY-MM-01 (default: 11 months before the current month)"),
-            "until_month": Schema.string("Last month as YYYY-MM-01 (default: the current month)"),
-        ]),
-        annotations: readOnlyAnnotations
-    ) { args, client in
+        annotations: readOnlyAnnotations,
+        input: MonthlyTrendsArgs.self,
+        output: MonthlyTrendsOut.self
+    ) { args, runtime in
+        let client = runtime.client
         let now = Date()
-        let since = args["since_month"] == nil ? Reports.monthStart(now, offset: -11) : try requireMonth(args, key: "since_month")
-        let until = args["until_month"] == nil ? Reports.monthStart(now) : try requireMonth(args, key: "until_month")
+        let since = try args.since_month.map { try requireMonth($0, "since_month") } ?? Reports.monthStart(now, offset: -11)
+        let until = try args.until_month.map { try requireMonth($0, "until_month") } ?? Reports.monthStart(now)
         let resolve = { (value: String) in value == "current" ? Reports.monthStart(now) : value }
 
         let months = Reports.months(
-            try await client.listMonths(planId: planId(args, client: client)),
+            try await client.listMonths(planId: planId(args.plan_id, client: client)),
             since: resolve(since),
             until: resolve(until)
         )
-        return textResult(formatMonthlyTrends(months, title: "# Monthly Trends \(resolve(since)) to \(resolve(until))\n"))
+        let text = formatMonthlyTrends(months, title: "# Monthly Trends \(resolve(since)) to \(resolve(until))\n")
+        let count = max(months.count, 1)
+        let income = months.reduce(0) { $0 + $1.income }
+        let activity = months.reduce(0) { $0 + $1.activity }
+        let average = { (total: Int) in Formatters.units(Formatters.roundToCents(total / count)) }
+        let data = MonthlyTrendsOut(
+            since_month: resolve(since),
+            until_month: resolve(until),
+            months: months.map {
+                TrendMonthOut(
+                    month: String($0.month.prefix(7)),
+                    income: Formatters.units($0.income),
+                    assigned: Formatters.units($0.budgeted),
+                    activity: Formatters.units($0.activity),
+                    net: Formatters.units($0.income + $0.activity),
+                    ready_to_assign: Formatters.units($0.toBeBudgeted),
+                    age_of_money: $0.ageOfMoney
+                )
+            },
+            average_income: months.isEmpty ? 0 : average(income),
+            average_activity: months.isEmpty ? 0 : average(activity),
+            average_net: months.isEmpty ? 0 : average(income + activity)
+        )
+        return ToolOutput(text: text, data: data)
     }
 
     /// Uses plain numbers throughout (not YNAB's formatted strings) so computed columns and averages match.

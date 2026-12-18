@@ -73,22 +73,32 @@ extension ToolHandlers {
         name: "get_plan_summary",
         title: "Plan summary",
         description: "Overview of a plan: open account balances plus every visible category with assigned, activity, and available amounts for the current month.",
-        inputSchema: Schema.object(["plan_id": Schema.planId]),
-        annotations: readOnlyAnnotations
-    ) { args, client in
-        let planId = planId(args, client: client)
+        annotations: readOnlyAnnotations,
+        input: PlanIdArgs.self,
+        output: PlanSummaryOut.self
+    ) { args, runtime in
+        let client = runtime.client
+        let planId = planId(args.plan_id, client: client)
         async let accountsTask = client.listAccounts(planId: planId)
         async let groupsTask = client.listCategories(planId: planId)
         let (accounts, groups) = try await (accountsTask, groupsTask)
 
         var lines: [String] = ["# Plan Summary\n", "## Accounts\n"]
+        var accountRows: [SummaryAccountOut] = []
         for account in accounts where !account.deleted && !account.closed {
             let budget = account.onBudget ? "" : " (tracking)"
             lines.append("- **\(account.name)**\(budget): \(Formatters.money(account.balance, formatted: account.balanceFormatted))")
+            accountRows.append(SummaryAccountOut(
+                id: account.id,
+                name: account.name,
+                on_budget: account.onBudget,
+                balance: Formatters.units(account.balance)
+            ))
         }
         lines.append("\n## Categories (current month)\n")
         appendCategoryGroups(groups, to: &lines)
-        return textResult(lines.joined(separator: "\n"))
+        let data = PlanSummaryOut(accounts: accountRows, category_groups: categoryGroupRows(groups))
+        return ToolOutput(text: lines.joined(separator: "\n"), data: data)
     }
 
     // MARK: - Accounts
@@ -146,18 +156,37 @@ extension ToolHandlers {
         name: "list_categories",
         title: "List categories",
         description: "List category groups and categories with IDs and current-month amounts. Use these IDs when creating or updating transactions.",
-        inputSchema: Schema.object([
-            "plan_id": Schema.planId,
-            "include_hidden": Schema.boolean("Include hidden categories (default false)"),
-        ]),
-        annotations: readOnlyAnnotations
-    ) { args, client in
-        let includeHidden = try optionalBool(args, key: "include_hidden") ?? false
-        let groups = try await client.listCategories(planId: planId(args, client: client))
+        annotations: readOnlyAnnotations,
+        input: ListCategoriesArgs.self,
+        output: CategoryListOut.self
+    ) { args, runtime in
+        let client = runtime.client
+        let includeHidden = args.include_hidden ?? false
+        let groups = try await client.listCategories(planId: planId(args.plan_id, client: client))
 
         var lines: [String] = ["# Categories\n"]
         appendCategoryGroups(groups, to: &lines, includeHidden: includeHidden, includeIds: true)
-        return textResult(lines.joined(separator: "\n"))
+        let data = CategoryListOut(category_groups: categoryGroupRows(groups, includeHidden: includeHidden))
+        return ToolOutput(text: lines.joined(separator: "\n"), data: data)
+    }
+
+    /// Structured twin of `appendCategoryGroups`: same visibility rules.
+    static func categoryGroupRows(
+        _ groups: [CategoryGroupWithCategories],
+        includeHidden: Bool = false
+    ) -> [CategoryGroupOut] {
+        groups
+            .filter { !$0.deleted && !$0.internal && (includeHidden || !$0.hidden) }
+            .map { group in
+                CategoryGroupOut(
+                    id: group.id,
+                    name: group.name,
+                    hidden: group.hidden,
+                    categories: group.categories
+                        .filter { !$0.deleted && (includeHidden || !$0.hidden) }
+                        .map(CategoryOut.init)
+                )
+            }
     }
 
     static func appendCategoryGroups(
@@ -186,14 +215,13 @@ extension ToolHandlers {
         name: "get_month_summary",
         title: "Month summary",
         description: "Income, assigned, activity, Ready to Assign, age of money, and a per-category breakdown for one month.",
-        inputSchema: Schema.object(
-            ["plan_id": Schema.planId, "month": Schema.month],
-            required: ["month"]
-        ),
-        annotations: readOnlyAnnotations
-    ) { args, client in
-        let month = try requireMonth(args)
-        let detail = try await client.getMonth(planId: planId(args, client: client), month: month)
+        annotations: readOnlyAnnotations,
+        input: MonthArgs.self,
+        output: MonthSummaryOut.self
+    ) { args, runtime in
+        let client = runtime.client
+        let month = try requireMonth(args.month)
+        let detail = try await client.getMonth(planId: planId(args.plan_id, client: client), month: month)
         let esc = Formatters.escapeTableCell
         let money = Formatters.money
 
@@ -211,7 +239,8 @@ extension ToolHandlers {
         lines.append("\n## Categories\n")
         lines.append("| Category | ID | Assigned | Activity | Available |")
         lines.append("|----------|----|----------|----------|-----------|")
-        for cat in detail.categories where !cat.deleted && !cat.hidden && !cat.internal {
+        let visible = detail.categories.filter { !$0.deleted && !$0.hidden && !$0.internal }
+        for cat in visible {
             let cells = [
                 esc(cat.name),
                 "`\(cat.id)`",
@@ -221,48 +250,44 @@ extension ToolHandlers {
             ]
             lines.append("| " + cells.joined(separator: " | ") + " |")
         }
-        return textResult(lines.joined(separator: "\n"))
+        let data = MonthSummaryOut(
+            month: detail.month,
+            income: Formatters.units(detail.income),
+            assigned: Formatters.units(detail.budgeted),
+            activity: Formatters.units(detail.activity),
+            ready_to_assign: Formatters.units(detail.toBeBudgeted),
+            age_of_money: detail.ageOfMoney,
+            note: detail.note.flatMap { $0.isEmpty ? nil : $0 },
+            categories: visible.map(CategoryOut.init)
+        )
+        return ToolOutput(text: lines.joined(separator: "\n"), data: data)
     }
 
     // MARK: - Transactions
-
-    static let dateRangeProperties: [String: Value] = [
-        "since_date": Schema.date("Only include transactions on or after this date"),
-        "until_date": Schema.date("Only include transactions on or before this date"),
-        "limit": Schema.integer(
-            "Maximum rows to return, newest first (default \(defaultTransactionLimit))",
-            minimum: 1,
-            maximum: maxTransactionLimit
-        ),
-    ]
 
     static let listTransactions = ToolSpec(
         name: "list_transactions",
         title: "List transactions",
         description: "List transactions (newest first) with IDs, account, payee, category, amount, and status. Defaults to the last 30 days. Use type=unapproved or type=uncategorized to triage.",
-        inputSchema: Schema.object(
-            dateRangeProperties.merging([
-                "plan_id": Schema.planId,
-                "account_id": Schema.string("Only this account"),
-                "days": Schema.integer("Days to look back when since_date is omitted (default 30)", minimum: 1),
-                "type": Schema.string("Server-side filter", oneOf: ["unapproved", "uncategorized"]),
-                "category_name": Schema.string("Only this category name (case-insensitive exact match)"),
-            ]) { a, _ in a }
-        ),
-        annotations: readOnlyAnnotations
-    ) { args, client in
-        let days = args["days"]?.intValue ?? 30
-        let since = try optionalDate(args, key: "since_date")
+        annotations: readOnlyAnnotations,
+        input: ListTransactionsArgs.self,
+        output: TransactionListOut.self
+    ) { args, runtime in
+        let client = runtime.client
+        let days = args.days ?? 30
+        guard days >= 1 else {
+            throw YNABMCPError.invalidParameter("days", detail: "must be an integer of at least 1")
+        }
+        let since = try optionalDate(args.since_date, "since_date")
             ?? Calendar.current.date(byAdding: .day, value: -days, to: Date())
-        let until = try optionalDate(args, key: "until_date")
-        let type = try parseTransactionType(args["type"]?.stringValue)
-        let limit = try transactionLimit(args)
-        let categoryFilter = args["category_name"]?.stringValue?.lowercased()
+        let until = try optionalDate(args.until_date, "until_date")
+        let limit = try boundedLimit(args.limit, default: defaultTransactionLimit, max: maxTransactionLimit)
+        let categoryFilter = args.category_name?.lowercased()
 
         var transactions = try await client.listTransactions(
-            planId: planId(args, client: client),
-            accountId: args["account_id"]?.stringValue,
-            query: TransactionQuery(sinceDate: since, untilDate: until, type: type)
+            planId: planId(args.plan_id, client: client),
+            accountId: args.account_id,
+            query: TransactionQuery(sinceDate: since, untilDate: until, type: args.type?.ynab)
         ).filter { !$0.deleted }
         if let categoryFilter {
             transactions = transactions.filter { ($0.categoryName ?? "").lowercased() == categoryFilter }
@@ -271,7 +296,10 @@ extension ToolHandlers {
         let range = describeRange(since: since, until: until)
         let (rows, note) = applyLimit(transactions.sorted { $0.date > $1.date }, limit: limit)
         let title = "# Transactions \(range)\n" + note
-        return textResult(Formatters.formatTransactionDetailTable(rows, title: title))
+        return ToolOutput(
+            text: Formatters.formatTransactionDetailTable(rows, title: title),
+            data: TransactionListOut(rows, truncated: !note.isEmpty)
+        )
     }
 
     static let getTransaction = ToolSpec(
@@ -294,83 +322,62 @@ extension ToolHandlers {
         name: "get_transactions_by_payee",
         title: "Transactions by payee",
         description: "Transaction history for one payee (newest first), optionally limited to a date range.",
-        inputSchema: Schema.object(
-            dateRangeProperties.merging([
-                "plan_id": Schema.planId,
-                "payee_id": Schema.string("Payee ID (see list_payees)"),
-            ]) { a, _ in a },
-            required: ["payee_id"]
-        ),
-        annotations: readOnlyAnnotations
-    ) { args, client in
+        annotations: readOnlyAnnotations,
+        input: TransactionsByPayeeArgs.self,
+        output: TransactionListOut.self
+    ) { args, runtime in
+        let client = runtime.client
+        let payeeId = try required(args.payee_id, "payee_id")
+        let query = try hybridQuery(since: args.since_date, until: args.until_date)
+        let limit = try boundedLimit(args.limit, default: defaultTransactionLimit, max: maxTransactionLimit)
         let transactions = try await client.transactionsByPayee(
-            planId: planId(args, client: client),
-            payeeId: try requireString(args, key: "payee_id"),
-            query: try hybridQuery(args)
+            planId: planId(args.plan_id, client: client),
+            payeeId: payeeId,
+            query: query
         )
-        return try hybridResult(transactions, title: "Transactions for payee", args: args)
+        return hybridResult(transactions, title: "Transactions for payee", query: query, limit: limit)
     }
 
     static let getTransactionsByCategory = ToolSpec(
         name: "get_transactions_by_category",
         title: "Transactions by category",
         description: "Transaction history for one category (newest first), optionally limited to a date range. Split lines in the category are included.",
-        inputSchema: Schema.object(
-            dateRangeProperties.merging([
-                "plan_id": Schema.planId,
-                "category_id": Schema.string("Category ID (see list_categories)"),
-            ]) { a, _ in a },
-            required: ["category_id"]
-        ),
-        annotations: readOnlyAnnotations
-    ) { args, client in
+        annotations: readOnlyAnnotations,
+        input: TransactionsByCategoryArgs.self,
+        output: TransactionListOut.self
+    ) { args, runtime in
+        let client = runtime.client
+        let categoryId = try required(args.category_id, "category_id")
+        let query = try hybridQuery(since: args.since_date, until: args.until_date)
+        let limit = try boundedLimit(args.limit, default: defaultTransactionLimit, max: maxTransactionLimit)
         let transactions = try await client.transactionsByCategory(
-            planId: planId(args, client: client),
-            categoryId: try requireString(args, key: "category_id"),
-            query: try hybridQuery(args)
+            planId: planId(args.plan_id, client: client),
+            categoryId: categoryId,
+            query: query
         )
-        return try hybridResult(transactions, title: "Transactions for category", args: args)
+        return hybridResult(transactions, title: "Transactions for category", query: query, limit: limit)
     }
 
-    static func hybridQuery(_ args: [String: Value]) throws -> TransactionQuery {
+    static func hybridQuery(since: String?, until: String?) throws -> TransactionQuery {
         TransactionQuery(
-            sinceDate: try optionalDate(args, key: "since_date"),
-            untilDate: try optionalDate(args, key: "until_date")
+            sinceDate: try optionalDate(since, "since_date"),
+            untilDate: try optionalDate(until, "until_date")
         )
     }
 
     static func hybridResult(
         _ transactions: [HybridTransaction],
         title: String,
-        args: [String: Value]
-    ) throws -> CallTool.Result {
+        query: TransactionQuery,
+        limit: Int
+    ) -> ToolOutput<TransactionListOut> {
         let active = transactions.filter { !$0.deleted }.sorted { $0.date > $1.date }
-        let range = describeRange(
-            since: try optionalDate(args, key: "since_date"),
-            until: try optionalDate(args, key: "until_date")
+        let range = describeRange(since: query.sinceDate, until: query.untilDate)
+        let (rows, note) = applyLimit(active, limit: limit)
+        return ToolOutput(
+            text: Formatters.formatHybridTransactionTable(rows, title: "# \(title) \(range)\n" + note),
+            data: TransactionListOut(rows, truncated: !note.isEmpty)
         )
-        let (rows, note) = applyLimit(active, limit: try transactionLimit(args))
-        return textResult(Formatters.formatHybridTransactionTable(rows, title: "# \(title) \(range)\n" + note))
-    }
-
-    static func parseTransactionType(_ string: String?) throws -> TransactionType? {
-        guard let string else { return nil }
-        guard let type = TransactionType(rawValue: string.lowercased()) else {
-            throw YNABMCPError.invalidParameter("type", detail: "'\(string)' is not one of unapproved, uncategorized")
-        }
-        return type
-    }
-
-    static func transactionLimit(_ args: [String: Value]) throws -> Int {
-        try boundedLimit(args, default: defaultTransactionLimit, max: maxTransactionLimit)
-    }
-
-    static func boundedLimit(_ args: [String: Value], default defaultValue: Int, max: Int) throws -> Int {
-        guard let value = args["limit"] else { return defaultValue }
-        guard let limit = value.intValue, (1...max).contains(limit) else {
-            throw YNABMCPError.invalidParameter("limit", detail: "must be an integer from 1 to \(max)")
-        }
-        return limit
     }
 
     static func applyLimit<T>(_ rows: [T], limit: Int) -> ([T], String) {
@@ -395,20 +402,14 @@ extension ToolHandlers {
         name: "list_payees",
         title: "List payees",
         description: "List payees with IDs, alphabetically. Plans often have thousands of payees, so pass name_contains to find specific ones. Transfer payees (which move money between accounts) are marked.",
-        inputSchema: Schema.object([
-            "plan_id": Schema.planId,
-            "name_contains": Schema.string("Only payees whose name contains this text (case-insensitive)"),
-            "limit": Schema.integer(
-                "Maximum rows to return (default \(defaultPayeeLimit))",
-                minimum: 1,
-                maximum: maxPayeeLimit
-            ),
-        ]),
-        annotations: readOnlyAnnotations
-    ) { args, client in
-        let filter = args["name_contains"]?.stringValue?.lowercased()
-        let limit = try boundedLimit(args, default: defaultPayeeLimit, max: maxPayeeLimit)
-        let payees = try await client.listPayees(planId: planId(args, client: client))
+        annotations: readOnlyAnnotations,
+        input: ListPayeesArgs.self,
+        output: PayeeListOut.self
+    ) { args, runtime in
+        let client = runtime.client
+        let filter = args.name_contains?.lowercased()
+        let limit = try boundedLimit(args.limit, default: defaultPayeeLimit, max: maxPayeeLimit)
+        let payees = try await client.listPayees(planId: planId(args.plan_id, client: client))
             .filter { !$0.deleted }
             .filter { filter == nil || $0.name.lowercased().contains(filter!) }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
@@ -424,43 +425,13 @@ extension ToolHandlers {
             lines.append("| \(esc(payee.name))\(suffix) | `\(payee.id)` |")
         }
         lines.append("\nTotal: \(payees.count) payees")
-        return textResult(lines.joined(separator: "\n"))
-    }
-
-    // MARK: - Scheduled
-
-    static let listScheduledTransactions = ToolSpec(
-        name: "list_scheduled_transactions",
-        title: "List scheduled transactions",
-        description: "List scheduled (recurring and future) transactions with payee, amount, frequency, next date, account, and category.",
-        inputSchema: Schema.object(["plan_id": Schema.planId]),
-        annotations: readOnlyAnnotations
-    ) { args, client in
-        let scheduled = try await client.listScheduledTransactions(planId: planId(args, client: client))
-            .filter { !$0.deleted }
-            .sorted { $0.dateNext < $1.dateNext }
-        let esc = Formatters.escapeTableCell
-
-        var lines: [String] = ["# Scheduled Transactions\n"]
-        if scheduled.isEmpty {
-            lines.append("No scheduled transactions found.")
-        } else {
-            lines.append("| ID | Next Date | Frequency | Payee | Amount | Account | Category |")
-            lines.append("|----|-----------|-----------|-------|--------|---------|----------|")
-            for txn in scheduled {
-                let cells = [
-                    "`\(txn.id)`",
-                    txn.dateNext,
-                    txn.frequency.rawValue,
-                    esc(txn.payeeName ?? "-"),
-                    Formatters.money(txn.amount, formatted: txn.amountFormatted),
-                    esc(txn.accountName),
-                    esc(txn.categoryName ?? "-"),
-                ]
-                lines.append("| " + cells.joined(separator: " | ") + " |")
-            }
-        }
-        lines.append("\nTotal: \(scheduled.count) scheduled transactions")
-        return textResult(lines.joined(separator: "\n"))
+        let data = PayeeListOut(
+            payees: payees.prefix(limit).map {
+                PayeeOut(id: $0.id, name: $0.name, is_transfer: $0.transferAccountId != nil)
+            },
+            total: payees.count,
+            truncated: payees.count > limit
+        )
+        return ToolOutput(text: lines.joined(separator: "\n"), data: data)
     }
 }

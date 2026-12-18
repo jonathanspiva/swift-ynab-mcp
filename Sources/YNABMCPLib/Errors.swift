@@ -1,4 +1,5 @@
 import Foundation
+import MCP
 import SwiftYNAB
 
 public enum YNABMCPError: Error, LocalizedError, CustomStringConvertible, Equatable {
@@ -56,10 +57,24 @@ public enum ErrorFormatter {
             @unknown default:
                 detail = error.localizedDescription
             }
+        case MCPError.invalidParams(let message):
+            detail = Self.decodeDetail(message ?? "")
         default:
-            detail = String(describing: error)
+            detail = Self.decodeDetail(String(describing: error))
         }
         return "Invalid arguments for \(tool): \(detail). Check the tool's input schema."
+    }
+
+    /// Boil the SDK's decode failure down to the part the model can act on.
+    static func decodeDetail(_ raw: String) -> String {
+        if let range = raw.range(of: #"does not contain a property '([^']+)'"#, options: .regularExpression) {
+            let name = raw[range].split(separator: "'")[1]
+            return "missing required parameter '\(name)'"
+        }
+        if let range = raw.range(of: #"Unexpected rawValue "[^"]*" for \w+"#, options: .regularExpression) {
+            return "\(raw[range]) (use one of the values listed in the input schema)"
+        }
+        return raw.components(separatedBy: "\nContent:").first ?? raw
     }
 
     static func message(for error: SwiftYNABError) -> String {
