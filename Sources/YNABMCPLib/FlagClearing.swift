@@ -22,8 +22,9 @@ enum FlagClearing {
 
     /// Keep the body of the most recent failed response. SwiftYNAB drops it when the body is
     /// not YNAB's standard error JSON, which leaves only "HTTP 400" to go on.
-    static func recordFailure(status: Int, body: Data) {
-        let text = String(data: body.prefix(500), encoding: .utf8) ?? ""
+    static func recordFailure(status: Int, body: Data, sentFlag: String? = nil) {
+        var text = String(data: body.prefix(500), encoding: .utf8) ?? ""
+        if let sentFlag { text += " (sent flag_color: \(sentFlag))" }
         lastErrorLock.lock(); defer { lastErrorLock.unlock() }
         lastError = text.isEmpty ? nil : "HTTP \(status): \(text)"
     }
@@ -60,9 +61,18 @@ final class FlagNullingProtocol: URLProtocol, @unchecked Sendable {
 
     override func startLoading() {
         var outgoing = request
-        if let body = Self.readBody(of: request) {
+        var sentFlag: String?
+        let original = Self.readBody(of: request)
+        if let body = original {
+            let rewritten = FlagClearing.rewrite(body)
             outgoing.httpBodyStream = nil
-            outgoing.httpBody = FlagClearing.rewrite(body)
+            outgoing.httpBody = rewritten
+            let text = String(data: rewritten, encoding: .utf8) ?? ""
+            if let range = text.range(of: #""flag_color":[^,}\]]*"#, options: .regularExpression) {
+                sentFlag = String(text[range]).replacingOccurrences(of: #""flag_color":"#, with: "")
+            }
+        } else {
+            sentFlag = "(no body read)"
         }
         // Mark it so this protocol doesn't handle the forwarded request again.
         let marked = (outgoing as NSURLRequest).mutableCopy() as! NSMutableURLRequest
@@ -76,7 +86,7 @@ final class FlagNullingProtocol: URLProtocol, @unchecked Sendable {
             }
             if let response {
                 if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
-                    FlagClearing.recordFailure(status: http.statusCode, body: data ?? Data())
+                    FlagClearing.recordFailure(status: http.statusCode, body: data ?? Data(), sentFlag: sentFlag)
                 }
                 self.client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             }
