@@ -4,10 +4,6 @@
 - [ ] Fix the pre-commit hook in worktrees (trufflehog resets the index when `GIT_INDEX_FILE` is set, so commits come out empty)
 
 ## Later
-- [ ] Add filters to `list_transactions`: `exclude_transfers`, `exclude_reconciliation`, `on_budget_only` (reduces noise when triaging uncategorized transactions)
-- [ ] Add `sort_by` parameter to `list_transactions` (e.g. sort by amount to find largest uncategorized transactions)
-- [ ] Add `get_account` tool for single account details
-- [ ] Move money between categories (`move_category_assigned`: one call, two category updates)
 - [ ] Reports: recurring charge detection, scheduled balance forecast
 - [ ] Delta sync / short-lived cache via `server_knowledge` to save rate-limit budget
 - [ ] MCP prompts (e.g. payee cleanup with the naming conventions) and resources (accounts, categories)
@@ -18,6 +14,7 @@
 - [ ] Bulk delete transactions (too destructive for an MCP tool)
 
 ## Done
+- [x] `list_transactions` filters (`exclude_transfers`, `exclude_reconciliation`, `on_budget_only`) and `sort_by`; `get_account`; `move_category_assigned` (2026-12-17)
 - [x] Live check of the typed-tools build (2026-12-17): all 13 read tools, create, update, bulk update (memo) and delete on a throwaway transaction
 - [x] Transfers, splits, `delete_transaction`, scheduled transaction writes, `merge_payees` and `bulk_update_transactions` (replaces the payee-merge and `payee_id` items)
 - [x] `spending_report` and `monthly_trends` (replace the spending summary and month-over-month items)
