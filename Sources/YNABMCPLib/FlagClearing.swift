@@ -1,0 +1,87 @@
+import Foundation
+#if canImport(FoundationNetworking)
+    import FoundationNetworking
+#endif
+
+/// SwiftYNAB encodes "no flag" as `"flag_color":""`, which YNAB rejects with HTTP 400. YNAB
+/// wants `null` to clear a flag, and SwiftYNAB can't send one (it omits nil fields). This
+/// protocol sits in the URLSession SwiftYNAB uses and rewrites that one field on the way out.
+enum FlagClearing {
+    /// Replace every empty flag color in a JSON request body with null.
+    static func rewrite(_ body: Data) -> Data {
+        guard let text = String(data: body, encoding: .utf8), text.contains(#""flag_color":"""#) else {
+            return body
+        }
+        // A memo or payee containing this text would be escaped (`\"flag_color\":\"\"`), so only
+        // real fields match.
+        return Data(text.replacingOccurrences(of: #""flag_color":"""#, with: #""flag_color":null"#).utf8)
+    }
+
+    /// A URLSession for SwiftYNAB that clears flags correctly.
+    static func makeSession() -> URLSession {
+        let configuration = URLSessionConfiguration.default
+        configuration.protocolClasses = [FlagNullingProtocol.self]
+        return URLSession(configuration: configuration)
+    }
+}
+
+final class FlagNullingProtocol: URLProtocol, @unchecked Sendable {
+    private static let handledKey = "ynab-mcp.flag-nulling"
+    /// Plain session that actually sends the (rewritten) request.
+    private static let forwarder = URLSession(configuration: .default)
+    private var forwarded: URLSessionDataTask?
+
+    override class func canInit(with request: URLRequest) -> Bool {
+        guard URLProtocol.property(forKey: handledKey, in: request) == nil,
+              let method = request.httpMethod?.uppercased(),
+              ["POST", "PUT", "PATCH"].contains(method) else { return false }
+        return true
+    }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        var outgoing = request
+        if let body = Self.readBody(of: request) {
+            outgoing.httpBodyStream = nil
+            outgoing.httpBody = FlagClearing.rewrite(body)
+        }
+        // Mark it so this protocol doesn't handle the forwarded request again.
+        let marked = (outgoing as NSURLRequest).mutableCopy() as! NSMutableURLRequest
+        URLProtocol.setProperty(true, forKey: Self.handledKey, in: marked)
+
+        forwarded = Self.forwarder.dataTask(with: marked as URLRequest) { [weak self] data, response, error in
+            guard let self else { return }
+            if let error {
+                self.client?.urlProtocol(self, didFailWithError: error)
+                return
+            }
+            if let response {
+                self.client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            }
+            if let data { self.client?.urlProtocol(self, didLoad: data) }
+            self.client?.urlProtocolDidFinishLoading(self)
+        }
+        forwarded?.resume()
+    }
+
+    override func stopLoading() {
+        forwarded?.cancel()
+        forwarded = nil
+    }
+
+    private static func readBody(of request: URLRequest) -> Data? {
+        if let body = request.httpBody { return body }
+        guard let stream = request.httpBodyStream else { return nil }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 16 * 1024)
+        while stream.hasBytesAvailable {
+            let count = stream.read(&buffer, maxLength: buffer.count)
+            if count <= 0 { break }
+            data.append(buffer, count: count)
+        }
+        return data
+    }
+}
