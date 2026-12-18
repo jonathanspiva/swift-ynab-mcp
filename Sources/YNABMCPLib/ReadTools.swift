@@ -22,6 +22,7 @@ extension ToolHandlers {
     static let readSpecs: [ToolSpec] = [
         listPlans,
         listAccounts,
+        getAccount,
         listCategories,
         getPlanSummary,
         getMonthSummary,
@@ -133,21 +134,37 @@ extension ToolHandlers {
             }
             lines.append("  ID: `\(account.id)`")
         }
-        let data = AccountListOut(accounts: accounts.map { account in
-            AccountOut(
-                id: account.id,
-                name: account.name,
-                type: account.type.rawValue,
-                on_budget: account.onBudget,
-                closed: account.closed,
-                balance: Formatters.units(account.balance),
-                cleared_balance: Formatters.units(account.clearedBalance),
-                uncleared_balance: Formatters.units(account.unclearedBalance),
-                last_reconciled_at: account.lastReconciledAt.map { "\($0)" },
-                import_error: account.directImportInError == true
-            )
-        })
+        let data = AccountListOut(accounts: accounts.map(AccountOut.init))
         return ToolOutput(text: lines.joined(separator: "\n"), data: data)
+    }
+
+    static let getAccount = ToolSpec(
+        name: "get_account",
+        title: "Get account",
+        description: "Details for one account: type, balances, on-budget status, last reconciliation and bank import state.",
+        annotations: readOnlyAnnotations,
+        input: AccountIdArgs.self,
+        output: AccountOut.self
+    ) { args, runtime in
+        let client = runtime.client
+        let account = try await client.getAccount(
+            planId: planId(args.plan_id, client: client),
+            accountId: try required(args.account_id, "account_id")
+        )
+        var lines: [String] = ["# \(account.name)\n"]
+        lines.append("- **Type**: \(account.type.rawValue)")
+        lines.append("- **On budget**: \(account.onBudget ? "Yes" : "No")\(account.closed ? " (CLOSED)" : "")")
+        lines.append("- **Balance**: \(Formatters.money(account.balance, formatted: account.balanceFormatted))")
+        lines.append("- **Cleared**: \(Formatters.money(account.clearedBalance, formatted: account.clearedBalanceFormatted))")
+        lines.append("- **Uncleared**: \(Formatters.money(account.unclearedBalance, formatted: account.unclearedBalanceFormatted))")
+        if let reconciled = account.lastReconciledAt {
+            lines.append("- **Last reconciled**: \(reconciled)")
+        }
+        if account.directImportInError == true {
+            lines.append("- **Warning**: bank import connection is in an error state")
+        }
+        lines.append("- **ID**: `\(account.id)`")
+        return ToolOutput(text: lines.joined(separator: "\n"), data: AccountOut(account))
     }
 
     // MARK: - Categories
@@ -283,23 +300,65 @@ extension ToolHandlers {
         let until = try optionalDate(args.until_date, "until_date")
         let limit = try boundedLimit(args.limit, default: defaultTransactionLimit, max: maxTransactionLimit)
         let categoryFilter = args.category_name?.lowercased()
+        let planId = planId(args.plan_id, client: client)
+
+        // Only look up accounts when the on-budget filter needs them.
+        var onBudgetAccountIds: Set<String>?
+        if args.on_budget_only == true {
+            let accounts = try await client.listAccounts(planId: planId)
+            onBudgetAccountIds = Set(accounts.filter { $0.onBudget && !$0.deleted }.map(\.id))
+        }
 
         var transactions = try await client.listTransactions(
-            planId: planId(args.plan_id, client: client),
+            planId: planId,
             accountId: args.account_id,
             query: TransactionQuery(sinceDate: since, untilDate: until, type: args.type?.ynab)
         ).filter { !$0.deleted }
         if let categoryFilter {
             transactions = transactions.filter { ($0.categoryName ?? "").lowercased() == categoryFilter }
         }
+        transactions = filterTransactions(
+            transactions,
+            excludeTransfers: args.exclude_transfers ?? false,
+            excludeReconciliation: args.exclude_reconciliation ?? false,
+            onBudgetAccountIds: onBudgetAccountIds
+        )
 
+        let sortBy = args.sort_by ?? .date
         let range = describeRange(since: since, until: until)
-        let (rows, note) = applyLimit(transactions.sorted { $0.date > $1.date }, limit: limit)
+        let (rows, note) = applyLimit(sortTransactions(transactions, by: sortBy), limit: limit, order: sortBy)
         let title = "# Transactions \(range)\n" + note
         return ToolOutput(
             text: Formatters.formatTransactionDetailTable(rows, title: title),
             data: TransactionListOut(rows, truncated: !note.isEmpty)
         )
+    }
+
+    /// Name YNAB gives the entries it creates when an account is reconciled.
+    static let reconciliationPayeeName = "Reconciliation Balance Adjustment"
+
+    static func filterTransactions(
+        _ rows: [TransactionDetail],
+        excludeTransfers: Bool,
+        excludeReconciliation: Bool,
+        onBudgetAccountIds: Set<String>?
+    ) -> [TransactionDetail] {
+        rows.filter { txn in
+            if excludeTransfers && txn.transferAccountId != nil { return false }
+            if excludeReconciliation && txn.payeeName == reconciliationPayeeName { return false }
+            if let onBudgetAccountIds, !onBudgetAccountIds.contains(txn.accountId) { return false }
+            return true
+        }
+    }
+
+    static func sortTransactions(_ rows: [TransactionDetail], by order: TransactionSortInput) -> [TransactionDetail] {
+        switch order {
+        case .date:
+            return rows.sorted { $0.date > $1.date }
+        case .amount:
+            // Largest absolute amount first; newest first among equal amounts.
+            return rows.sorted { abs($0.amount) != abs($1.amount) ? abs($0.amount) > abs($1.amount) : $0.date > $1.date }
+        }
     }
 
     static let getTransaction = ToolSpec(
@@ -380,9 +439,10 @@ extension ToolHandlers {
         )
     }
 
-    static func applyLimit<T>(_ rows: [T], limit: Int) -> ([T], String) {
+    static func applyLimit<T>(_ rows: [T], limit: Int, order: TransactionSortInput = .date) -> ([T], String) {
         guard rows.count > limit else { return (rows, "") }
-        let note = "Showing the newest \(limit) of \(rows.count) transactions. Narrow the date range or raise `limit` to see more.\n"
+        let which = order == .amount ? "largest" : "newest"
+        let note = "Showing the \(which) \(limit) of \(rows.count) transactions. Narrow the date range or raise `limit` to see more.\n"
         return (Array(rows.prefix(limit)), note)
     }
 

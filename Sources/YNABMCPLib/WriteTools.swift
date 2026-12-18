@@ -37,6 +37,7 @@ extension ToolHandlers {
         renamePayee,
         mergePayees,
         setCategoryAssigned,
+        moveCategoryAssigned,
         createAccount,
         reconcileAccount,
     ] + scheduledSpecs
@@ -240,6 +241,97 @@ extension ToolHandlers {
     }
 
     // MARK: - Categories
+
+    static let moveCategoryAssigned = ToolSpec(
+        name: "move_category_assigned",
+        title: "Move assigned money between categories",
+        description: "Move money between two categories for a month: subtracts the amount from one category's assigned amount and adds it to the other's. Use set_category_assigned to set an exact total instead.",
+        annotations: createAnnotations,
+        input: MoveCategoryAssignedArgs.self,
+        output: MoveCategoryAssignedOut.self
+    ) { args, runtime in
+        let client = runtime.client
+        let month = try requireMonth(args.month)
+        let fromId = try required(args.from_category_id, "from_category_id")
+        let toId = try required(args.to_category_id, "to_category_id")
+        let move = try planCategoryMove(fromId: fromId, toId: toId, amount: args.amount)
+        let planId = planId(args.plan_id, client: client)
+
+        // One read gives both current assigned amounts; then one update per category.
+        let detail = try await client.getMonth(planId: planId, month: month)
+        let categories = Dictionary(
+            detail.categories.filter { !$0.deleted }.map { ($0.id, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        guard let from = categories[fromId] else {
+            throw YNABMCPError.invalidParameter("from_category_id", detail: "category `\(fromId)` was not found (see list_categories)")
+        }
+        guard let to = categories[toId] else {
+            throw YNABMCPError.invalidParameter("to_category_id", detail: "category `\(toId)` was not found (see list_categories)")
+        }
+
+        let newFrom = try await client.updateCategoryAssigned(
+            planId: planId, month: month, categoryId: fromId, budgeted: from.budgeted - move
+        )
+        let newTo: SwiftYNAB.Category
+        do {
+            newTo = try await client.updateCategoryAssigned(
+                planId: planId, month: month, categoryId: toId, budgeted: to.budgeted + move
+            )
+        } catch {
+            // Put the first category back so money is not left unassigned.
+            let restored = (try? await client.updateCategoryAssigned(
+                planId: planId, month: month, categoryId: fromId, budgeted: from.budgeted
+            )) != nil
+            let status = restored
+                ? "\(newFrom.name) was restored to its original amount."
+                : "\(newFrom.name) could NOT be restored: it is now \(Formatters.money(newFrom.budgeted)) assigned (was \(Formatters.money(from.budgeted))). Fix it with set_category_assigned."
+            throw YNABMCPError.unexpectedResponse(
+                "Moving to \(to.name) failed (\(ErrorFormatter.message(for: error))). \(status)"
+            )
+        }
+
+        func out(_ category: SwiftYNAB.Category) -> CategoryAssignedOut {
+            CategoryAssignedOut(
+                category_id: category.id,
+                category_name: category.name,
+                month: month,
+                assigned: Formatters.units(category.budgeted),
+                activity: Formatters.units(category.activity),
+                available: Formatters.units(category.balance)
+            )
+        }
+        let money = { (milliunits: Int, formatted: String?) in Formatters.money(milliunits, formatted: formatted) }
+        let lines = [
+            "# Moved \(money(move, nil)) in \(month)\n",
+            "- **From**: \(newFrom.name): assigned \(money(from.budgeted, nil)) to \(money(newFrom.budgeted, nil)), available \(money(newFrom.balance, newFrom.balanceFormatted))",
+            "- **To**: \(newTo.name): assigned \(money(to.budgeted, nil)) to \(money(newTo.budgeted, nil)), available \(money(newTo.balance, newTo.balanceFormatted))",
+        ]
+        return ToolOutput(
+            text: lines.joined(separator: "\n"),
+            data: MoveCategoryAssignedOut(
+                month: month,
+                amount: Formatters.units(move),
+                from: out(newFrom),
+                to: out(newTo)
+            )
+        )
+    }
+
+    /// Validate a category move before any API call.
+    static func planCategoryMove(fromId: String, toId: String, amount: Double) throws -> Int {
+        guard fromId != toId else {
+            throw YNABMCPError.invalidParameter("to_category_id", detail: "must differ from from_category_id")
+        }
+        guard amount.isFinite, amount < 1e12 else {
+            throw YNABMCPError.invalidParameter("amount", detail: "must be a finite number")
+        }
+        let milliunits = Formatters.milliunits(from: amount)
+        guard milliunits > 0 else {
+            throw YNABMCPError.invalidParameter("amount", detail: "must be greater than zero")
+        }
+        return milliunits
+    }
 
     static let setCategoryAssigned = ToolSpec(
         name: "set_category_assigned",

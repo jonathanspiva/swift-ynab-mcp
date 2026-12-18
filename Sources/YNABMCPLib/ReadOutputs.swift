@@ -58,6 +58,27 @@ struct ListTransactionsArgs: Sendable {
     var type: TransactionTypeInput?
     @Guide(description: "Only this category name (case-insensitive exact match)")
     var category_name: String?
+    @Guide(description: "Leave out transfers between accounts (default false)")
+    var exclude_transfers: Bool?
+    @Guide(description: "Leave out YNAB's reconciliation balance adjustments (default false)")
+    var exclude_reconciliation: Bool?
+    @Guide(description: "Only transactions in on-budget accounts, leaving out tracking accounts (default false)")
+    var on_budget_only: Bool?
+    @Guide(description: "Order of the rows: date (newest first, the default) or amount (largest absolute amount first, to find the biggest transactions)")
+    var sort_by: TransactionSortInput?
+}
+
+@Generable(description: "Order for transaction lists")
+enum TransactionSortInput: String, Sendable {
+    case date, amount
+}
+
+@Generable(description: "Identify one account")
+struct AccountIdArgs: Sendable {
+    @Guide(description: "Plan (budget) ID. Optional: defaults to the last-used plan, or YNAB_PLAN_ID if set. Use list_plans to see IDs.")
+    var plan_id: String?
+    @Guide(description: "Account ID (see list_accounts)")
+    var account_id: String
 }
 
 @Generable(description: "Transactions for one payee")
