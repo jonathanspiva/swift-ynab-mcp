@@ -1,10 +1,10 @@
-// swift-tools-version:6.2
+// swift-tools-version:6.4
 import PackageDescription
 
 let package = Package(
     name: "ynab-mcp",
     platforms: [
-        .macOS(.v26),
+        .macOS(.v27),
     ],
     products: [
         .executable(name: "ynab-mcp", targets: ["ynab-mcp"]),
