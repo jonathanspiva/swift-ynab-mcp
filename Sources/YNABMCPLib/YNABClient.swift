@@ -10,7 +10,7 @@ public actor YNABClient {
     public nonisolated let defaultPlanId: String
 
     public init(accessToken: String, rateLimiter: RateLimiter, defaultPlanId: String = "last-used") {
-        self.ynab = YNAB(accessToken: accessToken)
+        self.ynab = YNAB(accessToken: accessToken, urlSession: FlagClearing.makeSession())
         self.rateLimiter = rateLimiter
         self.defaultPlanId = defaultPlanId
     }
