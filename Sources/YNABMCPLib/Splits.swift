@@ -11,28 +11,30 @@ public struct SplitLineInput: Equatable, Sendable {
     public var transferAccountId: String?
 }
 
+extension SplitLineInput {
+    /// From the typed tool argument; the amount converts from currency units to milliunits.
+    init(_ args: SplitLineArgs) {
+        self.init(
+            amount: Formatters.milliunits(from: args.amount),
+            categoryId: args.category_id,
+            payeeName: args.payee_name,
+            memo: args.memo,
+            transferAccountId: args.transfer_account_id
+        )
+    }
+}
+
 extension ToolHandlers {
 
-    /// Parse the optional `subtransactions` argument. Returns nil when absent.
-    public static func parseSplitLines(_ args: [String: Value], key: String = "subtransactions") throws -> [SplitLineInput]? {
-        guard let raw = args[key], !raw.isNull else { return nil }
-        guard let items = raw.arrayValue, items.count >= 2 else {
+    /// Turn the typed `subtransactions` argument into split lines. Returns nil when absent.
+    /// The SDK does not enforce `@Guide(.minimumCount(2))`, so the count is re-checked here.
+    static func splitLines(from args: [SplitLineArgs]?, key: String = "subtransactions") throws -> [SplitLineInput]? {
+        guard let args else { return nil }
+        guard args.count >= 2 else {
             throw YNABMCPError.invalidParameter(key, detail: "must be an array of at least 2 split lines")
         }
-        return try items.enumerated().map { index, item in
-            guard let line = item.objectValue else {
-                throw YNABMCPError.invalidParameter(key, detail: "line \(index + 1) must be an object")
-            }
-            guard let amount = try optionalDouble(line, key: "amount") else {
-                throw YNABMCPError.invalidParameter(key, detail: "line \(index + 1) needs an amount")
-            }
-            let input = SplitLineInput(
-                amount: Formatters.milliunits(from: amount),
-                categoryId: line["category_id"]?.stringValue,
-                payeeName: line["payee_name"]?.stringValue,
-                memo: line["memo"]?.stringValue,
-                transferAccountId: line["transfer_account_id"]?.stringValue
-            )
+        return try args.enumerated().map { index, line in
+            let input = SplitLineInput(line)
             if input.transferAccountId != nil && input.payeeName != nil {
                 throw YNABMCPError.invalidParameter(
                     key, detail: "line \(index + 1) has both payee_name and transfer_account_id; pass one"
@@ -54,9 +56,9 @@ extension ToolHandlers {
     }
 
     /// Reject `payee_name` together with `transfer_account_id`, since the transfer sets the payee.
-    static func optionalTransferAccount(_ args: [String: Value]) throws -> String? {
-        guard let id = args["transfer_account_id"]?.stringValue, !id.isEmpty else { return nil }
-        if args["payee_name"]?.stringValue != nil {
+    static func transferAccount(_ transferAccountId: String?, payeeName: String?) throws -> String? {
+        guard let id = transferAccountId, !id.isEmpty else { return nil }
+        if payeeName != nil {
             throw YNABMCPError.invalidParameter(
                 "transfer_account_id", detail: "a transfer sets the payee itself; don't also pass payee_name"
             )
