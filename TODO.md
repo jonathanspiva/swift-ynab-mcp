@@ -23,6 +23,10 @@
 - [ ] Bulk delete transactions (too destructive for an MCP tool)
 
 ## Done
+- [x] Typed tools: `@Generable` input and output types derive the schemas, arguments decode automatically, results carry `structuredContent` plus markdown
+- [x] Register through the SDK's `addTool` registry (unknown tool is a -32602 protocol error; read-only mode never registers write tools)
+- [x] Confirm destructive actions (delete, merge) via MCP elicitation when the client supports it
+- [x] Server `Implementation` info (title, description)
 - [x] Compile on Swift 6.4 (swift-sdk 1.0.0, SwiftyNAB 5.1)
 - [x] Adopt YNAB "plans" API naming; `plan_id` optional with `last-used` default and `YNAB_PLAN_ID`
 - [x] `YNAB_READ_ONLY` mode

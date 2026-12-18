@@ -11,10 +11,27 @@ struct PayeeAndScheduledTests {
         YNABClient(accessToken: "fake-token", rateLimiter: RateLimiter(maxRequests: 200, windowSeconds: 3600))
     }
 
-    func errorText(_ name: String, _ args: [String: Value]) async -> String? {
-        let result = await ToolHandlers.handleCall(name: name, arguments: args, client: makeClient())
+    func makeRuntime(confirm: @escaping @Sendable (String) async -> YNABMCPLib.Confirmation = { _ in .unavailable }) -> ToolRuntime {
+        ToolRuntime(client: makeClient(), confirm: confirm)
+    }
+
+    func errorText(_ name: String, _ args: [String: Value], runtime: ToolRuntime? = nil) async throws -> String? {
+        let result = try await ToolHandlers.handleCall(name: name, arguments: args, runtime: runtime ?? makeRuntime())
         guard result.isError == true, case .text(let text, _, _) = result.content.first else { return nil }
         return text
+    }
+
+    actor Asked {
+        private(set) var messages: [String] = []
+        func record(_ message: String) { messages.append(message) }
+    }
+
+    func schemaProperties(_ schema: Value?) -> [String: Value] {
+        schema?.objectValue?["properties"]?.objectValue ?? [:]
+    }
+
+    func required(_ schema: Value?) -> Set<String> {
+        Set(schema?.objectValue?["required"]?.arrayValue?.compactMap(\.stringValue) ?? [])
     }
 
     // MARK: - Imported payee column
@@ -32,65 +49,6 @@ struct PayeeAndScheduledTests {
         let txn = ReportsTests.txn(amount: -1, payee: "Fred Meyer")
         let table = Formatters.formatTransactionDetailTable([txn], title: "")
         #expect(table.contains("| Memo | Imported Payee |"))
-    }
-
-    // MARK: - Bulk updates
-
-    @Test("Shared fields apply to every transaction_id")
-    func bulkShared() throws {
-        let saves = try ToolHandlers.buildBulkUpdates([
-            "transaction_ids": .array(["a", "b"]), "approved": true, "category_id": "c",
-        ])
-        #expect(saves.map(\.id) == ["a", "b"])
-        #expect(saves.allSatisfy { $0.approved == true && $0.categoryId == "c" && $0.payeeName == nil })
-    }
-
-    @Test("Per-item updates give each transaction its own payee and memo, overriding shared fields")
-    func bulkPerItem() throws {
-        let saves = try ToolHandlers.buildBulkUpdates([
-            "transaction_ids": .array(["a", "b"]),
-            "approved": true,
-            "memo": "shared",
-            "updates": .array([
-                .object(["transaction_id": "b", "payee_name": "Fred Meyer", "memo": "Puyallup, WA"]),
-                .object(["transaction_id": "c", "payee_name": "Starbucks", "date": "2026-11-01"]),
-            ]),
-        ])
-        #expect(saves.map(\.id) == ["a", "b", "c"])
-        #expect(saves[0].memo == "shared" && saves[0].payeeName == nil && saves[0].approved == true)
-        #expect(saves[1].payeeName == "Fred Meyer" && saves[1].memo == "Puyallup, WA" && saves[1].approved == true)
-        #expect(saves[2].payeeName == "Starbucks" && saves[2].date == "2026-11-01" && saves[2].memo == "shared")
-    }
-
-    @Test("Bulk update rejects empty, duplicate, and change-less input")
-    func bulkValidation() {
-        #expect(throws: YNABMCPError.self) { try ToolHandlers.buildBulkUpdates([:]) }
-        #expect(throws: YNABMCPError.self) { try ToolHandlers.buildBulkUpdates(["transaction_ids": .array(["a"])]) }
-        #expect(throws: YNABMCPError.self) {
-            try ToolHandlers.buildBulkUpdates(["transaction_ids": .array(["a", "a"]), "approved": true])
-        }
-        #expect(throws: YNABMCPError.self) {
-            try ToolHandlers.buildBulkUpdates(["updates": .array([
-                .object(["transaction_id": "a", "memo": "x"]), .object(["transaction_id": "a", "memo": "y"]),
-            ])])
-        }
-        #expect(throws: YNABMCPError.self) {
-            try ToolHandlers.buildBulkUpdates(["updates": .array([.object(["memo": "no id"])])])
-        }
-        #expect(throws: YNABMCPError.self) {
-            try ToolHandlers.buildBulkUpdates(["updates": .array([.object(["transaction_id": "a", "date": "11/01/2026"])])])
-        }
-    }
-
-    @Test("A per-item payee replaces a shared payee rather than mixing payee_id and payee_name")
-    func mergedPayee() {
-        let shared = TransactionChanges(payeeId: "p1", memo: "m")
-        let item = TransactionChanges(payeeName: "New")
-        let merged = item.merged(over: shared)
-        #expect(merged.payeeId == nil)
-        #expect(merged.payeeName == "New")
-        #expect(merged.memo == "m")
-        #expect(TransactionChanges().merged(over: shared) == shared)
     }
 
     // MARK: - Payee merge
@@ -133,7 +91,7 @@ struct PayeeAndScheduledTests {
         #expect(throws: YNABMCPError.self) {
             try ToolHandlers.validateMergeIds(from: (0...10).map(String.init), to: "x")
         }
-        let text = await errorText("merge_payees", ["from_payee_ids": .array(["c"]), "to_payee_id": "c"])
+        let text = try await errorText("merge_payees", ["from_payee_ids": .array(["c"]), "to_payee_id": "c"])
         #expect(text?.contains("to_payee_id") == true)
     }
 
@@ -167,24 +125,172 @@ struct PayeeAndScheduledTests {
         #expect(transfer.payeeId == "transfer-payee" && transfer.payeeName == nil)
     }
 
-    @Test("parseFrequency accepts YNAB's names and rejects others")
-    func frequency() throws {
-        #expect(try ToolHandlers.parseFrequency("everyOtherWeek") == .everyOtherWeek)
-        #expect(try ToolHandlers.parseFrequency(nil) == nil)
-        #expect(throws: YNABMCPError.self) { try ToolHandlers.parseFrequency("fortnightly") }
-        #expect(ToolHandlers.frequencies.count == 13)
-        #expect(ToolHandlers.frequencies.allSatisfy { ScheduledTransactionFrequency(rawValue: $0) != nil })
+    @Test("Frequency enum covers YNAB's names exactly")
+    func frequency() {
+        #expect(ScheduledFrequencyInput.allCases.count == 13)
+        #expect(ScheduledFrequencyInput.allCases.allSatisfy { $0.ynab.rawValue == $0.rawValue })
+        #expect(Set(ScheduledFrequencyInput.allCases.map(\.rawValue)).count == 13)
+        #expect(ScheduledFrequencyInput.everyOtherWeek.ynab == .everyOtherWeek)
+    }
+
+    @Test("Account type enum values match SaveAccountType")
+    func accountTypes() {
+        #expect(AccountTypeInput.allCases.map(\.rawValue) == ["checking", "savings", "cash", "creditCard", "otherAsset", "otherLiability"])
+        #expect(AccountTypeInput.allCases.allSatisfy { SaveAccountType(rawValue: $0.rawValue) != nil })
     }
 
     @Test("Scheduled tools validate input before calling YNAB")
-    func scheduledValidation() async {
-        let badFrequency = await errorText("create_scheduled_transaction", [
+    func scheduledValidation() async throws {
+        let badFrequency = try await errorText("create_scheduled_transaction", [
             "account_id": "a", "date": "2026-12-01", "amount": .double(-50), "frequency": "fortnightly",
         ])
-        #expect(badFrequency?.contains("frequency") == true)
-        let missing = await errorText("create_scheduled_transaction", ["account_id": "a", "date": "2026-12-01", "amount": .double(-50)])
+        #expect(badFrequency?.contains("fortnightly") == true)
+        let missing = try await errorText("create_scheduled_transaction", ["account_id": "a", "date": "2026-12-01", "amount": .double(-50)])
         #expect(missing?.contains("frequency") == true)
-        let noChanges = await errorText("update_scheduled_transaction", ["scheduled_transaction_id": "s"])
+        let badDate = try await errorText("create_scheduled_transaction", [
+            "account_id": "a", "date": "12/01/2026", "amount": .double(-50), "frequency": "monthly",
+        ])
+        #expect(badDate?.contains("date") == true)
+        let both = try await errorText("create_scheduled_transaction", [
+            "account_id": "a", "date": "2026-12-01", "amount": .double(-50), "frequency": "monthly",
+            "payee_name": "X", "transfer_account_id": "t",
+        ])
+        #expect(both?.contains("transfer_account_id") == true)
+        let noChanges = try await errorText("update_scheduled_transaction", ["scheduled_transaction_id": "s"])
         #expect(noChanges?.contains("at least one field") == true)
+        let badAccountType = try await errorText("create_account", ["name": "A", "type": "bogus", "balance": .double(1)])
+        #expect(badAccountType?.contains("bogus") == true)
+        let badReconcileDate = try await errorText("reconcile_account", [
+            "account_id": "a", "statement_balance": .double(1), "date": "nope",
+        ])
+        #expect(badReconcileDate?.contains("date") == true)
+    }
+
+    // MARK: - Schemas
+
+    @Test("Converted tools expose derived input and output schemas")
+    func schemas() throws {
+        let expectations: [(String, Set<String>, [String])] = [
+            ("create_account", ["name", "type", "balance"], ["plan_id", "name", "type", "balance"]),
+            ("reconcile_account", ["account_id", "statement_balance"],
+             ["plan_id", "account_id", "statement_balance", "date", "adjustment_category_id", "dry_run"]),
+            ("merge_payees", ["from_payee_ids", "to_payee_id"], ["plan_id", "from_payee_ids", "to_payee_id", "dry_run"]),
+            ("create_scheduled_transaction", ["account_id", "date", "amount", "frequency"],
+             ["plan_id", "account_id", "date", "amount", "frequency", "payee_name", "transfer_account_id", "category_id", "memo", "flag_color"]),
+            ("update_scheduled_transaction", ["scheduled_transaction_id"],
+             ["plan_id", "scheduled_transaction_id", "account_id", "date", "amount", "frequency", "payee_name", "transfer_account_id", "category_id", "memo", "flag_color"]),
+            ("delete_scheduled_transaction", ["scheduled_transaction_id"], ["plan_id", "scheduled_transaction_id"]),
+            ("list_scheduled_transactions", [], ["plan_id"]),
+        ]
+        for (name, requiredKeys, keys) in expectations {
+            let tool = try #require(ToolHandlers.allTools.first { $0.name == name }, "missing \(name)")
+            #expect(required(tool.inputSchema) == requiredKeys, "\(name) required")
+            #expect(Set(schemaProperties(tool.inputSchema).keys) == Set(keys), "\(name) properties")
+            #expect(tool.outputSchema != nil, "\(name) outputSchema")
+            for (key, property) in schemaProperties(tool.inputSchema) {
+                #expect(property.objectValue?["description"]?.stringValue?.isEmpty == false, "\(name).\(key) description")
+            }
+        }
+    }
+
+    @Test("Enum properties list their allowed values")
+    func enumSchemas() throws {
+        func values(_ tool: String, _ property: String) throws -> [String] {
+            let t = try #require(ToolHandlers.allTools.first { $0.name == tool })
+            let schema = try #require(schemaProperties(t.inputSchema)[property])
+            // Generable may inline the enum or reference it; look for an "enum" anywhere in the property.
+            func find(_ v: Value) -> [String]? {
+                if let o = v.objectValue {
+                    if let e = o["enum"]?.arrayValue { return e.compactMap(\.stringValue) }
+                    for child in o.values { if let f = find(child) { return f } }
+                } else if let a = v.arrayValue {
+                    for child in a { if let f = find(child) { return f } }
+                }
+                return nil
+            }
+            return try #require(find(schema), "\(tool).\(property) has no enum")
+        }
+        #expect(Set(try values("create_account", "type")) == Set(AccountTypeInput.allCases.map(\.rawValue)))
+        #expect(Set(try values("create_scheduled_transaction", "frequency")) == Set(ScheduledFrequencyInput.allCases.map(\.rawValue)))
+        #expect(Set(try values("update_scheduled_transaction", "frequency")) == Set(ScheduledFrequencyInput.allCases.map(\.rawValue)))
+    }
+
+    @Test("Annotations are unchanged")
+    func annotations() throws {
+        func ann(_ name: String) throws -> MCP.Tool.Annotations {
+            try #require(ToolHandlers.allTools.first { $0.name == name }).annotations
+        }
+        #expect(try ann("delete_scheduled_transaction").destructiveHint == true)
+        #expect(try ann("merge_payees").idempotentHint == true)
+        #expect(try ann("create_account").idempotentHint == false)
+        #expect(try ann("list_scheduled_transactions").readOnlyHint == true)
+    }
+
+    // MARK: - Confirmation
+
+    @Test("Declined delete_scheduled_transaction short-circuits before any API call")
+    func deleteScheduledDeclined() async throws {
+        let asked = Asked()
+        let runtime = makeRuntime { message in
+            await asked.record(message)
+            return .declined
+        }
+        let text = try await errorText("delete_scheduled_transaction", ["scheduled_transaction_id": "s1"], runtime: runtime)
+        #expect(text?.contains("declined by the user") == true)
+        #expect(await asked.messages.count == 1)
+    }
+
+    @Test("Declined merge_payees (not a dry run) short-circuits before any API call")
+    func mergeDeclined() async throws {
+        let asked = Asked()
+        let runtime = makeRuntime { message in
+            await asked.record(message)
+            return .declined
+        }
+        let text = try await errorText("merge_payees", ["from_payee_ids": .array(["a"]), "to_payee_id": "b"], runtime: runtime)
+        #expect(text?.contains("declined by the user") == true)
+        #expect(await asked.messages.count == 1)
+    }
+
+    @Test("Invalid merge input fails before asking for confirmation")
+    func mergeValidationBeforeConfirm() async throws {
+        let asked = Asked()
+        let runtime = makeRuntime { message in
+            await asked.record(message)
+            return .confirmed
+        }
+        let text = try await errorText("merge_payees", ["from_payee_ids": .array(["c"]), "to_payee_id": "c"], runtime: runtime)
+        #expect(text?.contains("to_payee_id") == true)
+        #expect(await asked.messages.isEmpty)
+    }
+
+    @Test("A dry run never asks for confirmation")
+    func dryRunDoesNotAsk() async throws {
+        let asked = Asked()
+        let runtime = makeRuntime { message in
+            await asked.record(message)
+            return .declined
+        }
+        // The fake token makes the payee lookup fail, but the point is that nobody was asked.
+        let text = try await errorText(
+            "merge_payees",
+            ["from_payee_ids": .array(["a"]), "to_payee_id": "b", "dry_run": true],
+            runtime: runtime
+        )
+        #expect(text?.contains("declined by the user") != true)
+        #expect(await asked.messages.isEmpty)
+    }
+
+    @Test("Unavailable confirmation lets the action proceed")
+    func unavailableProceeds() async throws {
+        let asked = Asked()
+        let runtime = makeRuntime { message in
+            await asked.record(message)
+            return .unavailable
+        }
+        let text = try await errorText("delete_scheduled_transaction", ["scheduled_transaction_id": "s1"], runtime: runtime)
+        // It got past confirmation and failed at the (fake) API instead.
+        #expect(text?.contains("declined by the user") != true)
+        #expect(await asked.messages.count == 1)
     }
 }

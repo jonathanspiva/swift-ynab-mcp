@@ -66,17 +66,6 @@ extension ToolHandlers {
         return id
     }
 
-    /// Untyped variant, still used by the legacy scheduled-transaction tools until they are converted.
-    static func optionalTransferAccount(_ args: [String: Value]) throws -> String? {
-        guard let id = args["transfer_account_id"]?.stringValue, !id.isEmpty else { return nil }
-        if args["payee_name"]?.stringValue != nil {
-            throw YNABMCPError.invalidParameter(
-                "transfer_account_id", detail: "a transfer sets the payee itself; don't also pass payee_name"
-            )
-        }
-        return id
-    }
-
     /// Map account IDs to their transfer payee IDs with one list_accounts call (none if no IDs are given).
     static func transferPayeeIds(
         for accountIds: [String],
