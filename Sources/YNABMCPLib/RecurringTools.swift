@@ -14,7 +14,7 @@ struct RecurringChargesArgs: Sendable {
     var plan_id: String?
     @Guide(description: "Start of the history to examine, YYYY-MM-DD (default: 13 months ago)")
     var since_date: String?
-    @Guide(description: "Fewest occurrences before a payee counts as recurring (default 3)", .range(2...12))
+    @Guide(description: "Fewest occurrences before a payee counts as recurring. Default: 3, or 4 for weekly, every-two-weeks and every-two-months patterns, which are easier to match by coincidence.", .range(2...12))
     var min_occurrences: Int?
     @Guide(description: "Spending (outflow), income (inflow) or both (default both)")
     var direction: RecurringDirectionInput?
@@ -78,8 +78,8 @@ extension ToolHandlers {
         let since = try optionalDate(args.since_date, "since_date")
             ?? Calendar.current.date(byAdding: .month, value: -13, to: today)!
         let limit = try boundedLimit(args.limit, default: defaultReportRows, max: 500)
-        let minOccurrences = args.min_occurrences ?? 3
-        guard (2...12).contains(minOccurrences) else {
+        let minOccurrences = args.min_occurrences
+        if let minOccurrences, !(2...12).contains(minOccurrences) {
             throw YNABMCPError.invalidParameter("min_occurrences", detail: "must be between 2 and 12")
         }
         let direction = args.direction ?? .both
