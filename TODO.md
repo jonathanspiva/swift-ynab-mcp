@@ -1,6 +1,5 @@
 ## Now
 - [ ] Confirm the delete/merge confirmation prompt actually appeared in Claude Code (2026-12-17 live check: delete_transaction ran without a visible failure; unclear whether a prompt was shown)
-- [ ] Clearing a flag fails: `flag_color: "none"` returns HTTP 400 on update_transaction and bulk_update_transactions, because SwiftYNAB encodes `FlagColor.none` as "" and YNAB wants null (same before the typed-tools refactor). Needs an upstream SwiftYNAB change or a custom encoding; until then stop advertising `none`
 
 ## Later
 - [ ] Reports: recurring charge detection, scheduled balance forecast
@@ -12,6 +11,7 @@
 - [ ] Bulk delete transactions (too destructive for an MCP tool)
 
 ## Done
+- [x] Clearing a flag (`flag_color: "none"`) works on update, bulk update and create: a request interceptor rewrites SwiftYNAB's `"flag_color" : ""` to null, which YNAB accepts. HTTP error messages now include YNAB's response body (2026-12-17)
 - [x] Raised the manifest floor to Swift 6.4 / macOS 27; CI runs on the xcode-27 runner only (2026-12-17)
 - [x] Dependency audit (2026-12-17): swift-sdk 1.0.0, swiftynab 5.1.0 and all transitive packages at latest; actions/checkout v5 to v7; local toolchain Swift 6.4.4
 - [x] Pre-commit hook no longer produces empty commits: trufflehog runs with GIT_INDEX_FILE, GIT_DIR and GIT_WORK_TREE unset (the hook lives in .git/hooks, not tracked) (2026-12-17)
