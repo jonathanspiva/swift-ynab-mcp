@@ -7,7 +7,7 @@
 - [ ] Delta sync / short-lived cache via `server_knowledge` to save rate-limit budget
 - [ ] MCP prompts (e.g. payee cleanup with the naming conventions) and resources (accounts, categories)
 - [ ] Add payee auto-rename rules (e.g., import payee matching patterns)
-- [ ] Raise manifest floor to Swift 6.4 / macOS 27 once GitHub ships a macOS 27 runner
+- [ ] Raise manifest floor to Swift 6.4 / macOS 27 (the `xcode-27` runner is GA and now runs in CI alongside macos-26; raise the floor when macOS 26 support is no longer wanted)
 
 ## Never
 - [ ] Bulk delete transactions (too destructive for an MCP tool)
