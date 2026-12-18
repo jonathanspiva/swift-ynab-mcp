@@ -32,7 +32,7 @@ extension ToolHandlers {
         getTransactionsByCategory,
         listPayees,
         listScheduledTransactions,
-    ] + reportSpecs
+    ] + reportSpecs + recurringSpecs
 
     // MARK: - Plans
 
