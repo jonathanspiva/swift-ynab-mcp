@@ -36,6 +36,15 @@ public enum Cadence: String, CaseIterable, Sendable {
         }
     }
 
+    /// Occurrences needed by default. Patterns that could easily be coincidence (a few purchases a
+    /// week apart, or three grocery runs two months apart) need one more than the rest.
+    var defaultMinimumOccurrences: Int {
+        switch self {
+        case .weekly, .everyTwoWeeks, .everyTwoMonths: 4
+        case .monthly, .quarterly, .everySixMonths, .yearly: 3
+        }
+    }
+
     /// Calendar months to add for month-based cadences, so a charge on the 15th stays on the 15th.
     var months: Int? {
         switch self {
@@ -114,7 +123,7 @@ public enum Recurring {
     public static func detect(
         _ lines: [ReportLine],
         today: Date,
-        minOccurrences: Int = 3,
+        minOccurrences: Int? = nil,
         includeInactive: Bool = false
     ) -> [RecurringCharge] {
         struct Key: Hashable { var payee: String; var direction: FlowDirection }
@@ -134,11 +143,13 @@ public enum Recurring {
                 if let last = kept.last, dayNumber(entry.1) - dayNumber(last.1) < 3 { continue }
                 kept.append(entry)
             }
-            guard kept.count >= minOccurrences else { continue }
+            guard kept.count >= (minOccurrences ?? 3) else { continue }
 
             let days = kept.map { dayNumber($0.1) }
             let gaps = zip(days.dropFirst(), days).map { $0 - $1 }
             guard let cadence = cadence(forGaps: gaps) else { continue }
+            // An explicit minimum applies to every cadence; otherwise each has its own default.
+            guard kept.count >= (minOccurrences ?? cadence.defaultMinimumOccurrences) else { continue }
 
             let amounts = kept.map { Double($0.0.amount) }
             // The median of an even count can fall between cents; keep whole cents.

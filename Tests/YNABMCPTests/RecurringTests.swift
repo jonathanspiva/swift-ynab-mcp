@@ -89,6 +89,33 @@ struct RecurringTests {
         #expect(Recurring.detect(two + irregular + groceries, today: Self.today("2026-12-17"), includeInactive: true).isEmpty)
     }
 
+    @Test("Three purchases two months apart are not enough by default, but four are, and a minimum of 3 allows them")
+    func everyTwoMonthsNeedsFour() {
+        let three = [
+            Self.line("2026-08-01", -24_202, payee: "Trilivy", category: "Groceries"),
+            Self.line("2026-10-01", -24_202, payee: "Trilivy", category: "Groceries"),
+            Self.line("2026-12-01", -24_202, payee: "Trilivy", category: "Groceries"),
+        ]
+        let four = [Self.line("2026-06-01", -24_202, payee: "Trilivy", category: "Groceries")] + three
+        let today = Self.today("2026-12-17")
+        #expect(Recurring.detect(three, today: today).isEmpty)
+        #expect(Recurring.detect(three, today: today, minOccurrences: 3).count == 1)
+        #expect(Recurring.detect(four, today: today).first?.cadence == .everyTwoMonths)
+    }
+
+    @Test("Three weekly purchases are not enough by default")
+    func weeklyNeedsFour() {
+        let three = (0..<3).map { Self.line(String(format: "2026-12-%02d", 1 + 7 * $0), -4_000, payee: "Cafe") }
+        #expect(Recurring.detect(three, today: Self.today("2026-12-16")).isEmpty)
+        #expect(Recurring.detect(three, today: Self.today("2026-12-16"), minOccurrences: 3).count == 1)
+    }
+
+    @Test("Three monthly charges are still enough by default")
+    func monthlyNeedsThree() {
+        let three = (0..<3).map { Self.line(String(format: "2026-%02d-10", 10 + $0), -9_990, payee: "Service") }
+        #expect(Recurring.detect(three, today: Self.today("2026-12-15")).count == 1)
+    }
+
     @Test("min_occurrences changes what counts")
     func minOccurrences() {
         let two = [Self.line("2026-10-01", -5_000, payee: "A"), Self.line("2026-11-01", -5_000, payee: "A")]
