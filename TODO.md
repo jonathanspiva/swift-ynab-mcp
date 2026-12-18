@@ -1,5 +1,6 @@
 ## Now
-- [ ] Reload the MCP server on the typed-tools build (v2.2.0 + swift-sdk 1.0.0), then verify against the live API: every read tool, one write round-trip on a test transaction, and the elicitation prompt for `delete_transaction` / `merge_payees` in Claude Code
+- [ ] Confirm the delete/merge confirmation prompt actually appeared in Claude Code (2026-12-17 live check: delete_transaction ran without a visible failure; unclear whether a prompt was shown)
+- [ ] Clearing a flag fails: `flag_color: "none"` returns HTTP 400 on update_transaction and bulk_update_transactions, because SwiftYNAB encodes `FlagColor.none` as "" and YNAB wants null (same before the typed-tools refactor). Needs an upstream SwiftYNAB change or a custom encoding; until then stop advertising `none`
 - [ ] Fix the pre-commit hook in worktrees (trufflehog resets the index when `GIT_INDEX_FILE` is set, so commits come out empty)
 
 ## Later
@@ -17,6 +18,7 @@
 - [ ] Bulk delete transactions (too destructive for an MCP tool)
 
 ## Done
+- [x] Live check of the typed-tools build (2026-12-17): all 13 read tools, create, update, bulk update (memo) and delete on a throwaway transaction
 - [x] Transfers, splits, `delete_transaction`, scheduled transaction writes, `merge_payees` and `bulk_update_transactions` (replaces the payee-merge and `payee_id` items)
 - [x] `spending_report` and `monthly_trends` (replace the spending summary and month-over-month items)
 - [x] Typed tools: `@Generable` input and output types derive the schemas, arguments decode automatically, results carry `structuredContent` plus markdown
