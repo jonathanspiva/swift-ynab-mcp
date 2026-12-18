@@ -239,3 +239,20 @@ struct AccountOut: Sendable {
 struct AccountListOut: Sendable {
     var accounts: [AccountOut]
 }
+
+extension AccountOut {
+    init(_ account: Account) {
+        self.init(
+            id: account.id,
+            name: account.name,
+            type: account.type.rawValue,
+            on_budget: account.onBudget,
+            closed: account.closed,
+            balance: Formatters.units(account.balance),
+            cleared_balance: Formatters.units(account.clearedBalance),
+            uncleared_balance: Formatters.units(account.unclearedBalance),
+            last_reconciled_at: account.lastReconciledAt.map { "\($0)" },
+            import_error: account.directImportInError == true
+        )
+    }
+}

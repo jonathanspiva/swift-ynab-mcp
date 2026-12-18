@@ -106,3 +106,26 @@ struct CategoryAssignedOut: Sendable {
     var activity: Double
     var available: Double
 }
+
+@Generable(description: "Move assigned money from one category to another for a month")
+struct MoveCategoryAssignedArgs: Sendable {
+    @Guide(description: planIdGuide)
+    var plan_id: String?
+    @Guide(description: "Month as YYYY-MM-01 (first day of the month) or 'current'")
+    var month: String
+    @Guide(description: "Category ID to take money from (see list_categories)")
+    var from_category_id: String
+    @Guide(description: "Category ID to move money to (see list_categories)")
+    var to_category_id: String
+    @Guide(description: "Amount to move, in currency units. Must be greater than zero.")
+    var amount: Double
+}
+
+@Generable(description: "Both categories after a move. Amounts are in currency units.")
+struct MoveCategoryAssignedOut: Sendable {
+    var month: String
+    @Guide(description: "Amount moved")
+    var amount: Double
+    var from: CategoryAssignedOut
+    var to: CategoryAssignedOut
+}
