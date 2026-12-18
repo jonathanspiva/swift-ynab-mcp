@@ -1,4 +1,5 @@
 import Foundation
+import FoundationModels
 import MCP
 import SwiftYNAB
 
@@ -25,6 +26,44 @@ public struct PayeeMergePlan: Equatable, Sendable {
     }
 }
 
+@Generable(description: "Merge payees into one existing payee")
+struct MergePayeesArgs: Sendable {
+    @Guide(description: "Plan (budget) ID. Optional: defaults to the last-used plan, or YNAB_PLAN_ID if set. Use list_plans to see IDs.")
+    var plan_id: String?
+    @Guide(description: "Payee IDs to merge away (up to 10; see list_payees)")
+    var from_payee_ids: [String]
+    @Guide(description: "Payee ID to keep")
+    var to_payee_id: String
+    @Guide(description: "Only report what would move (default false)")
+    var dry_run: Bool?
+}
+
+@Generable(description: "One payee being merged away")
+struct MergeSourceOut: Sendable {
+    var payee_id: String
+    var payee_name: String
+    @Guide(description: "Transactions (and split lines) found for this payee")
+    var transaction_count: Int
+}
+
+@Generable(description: "Result of a payee merge (or a preview of it)")
+struct MergePayeesOut: Sendable {
+    var dry_run: Bool
+    var target_payee_id: String
+    var target_payee_name: String
+    var sources: [MergeSourceOut]
+    @Guide(description: "Whole transactions that will be (or were attempted to be) moved")
+    var movable_count: Int
+    @Guide(description: "Split lines left as is, since YNAB can't edit lines of an existing split")
+    var split_lines_left: Int
+    @Guide(description: "Transactions actually moved, when not a dry run")
+    var moved_count: Int?
+    @Guide(description: "IDs of transactions that were not moved")
+    var not_moved_ids: [String]
+    @Guide(description: "IDs of the transactions that move (or moved)")
+    var movable_transaction_ids: [String]
+}
+
 extension ToolHandlers {
 
     static let maxMergeSources = 10
@@ -33,22 +72,24 @@ extension ToolHandlers {
         name: "merge_payees",
         title: "Merge payees",
         description: "Move every transaction from one or more payees to another existing payee (by ID, so duplicate names can't cause a mismatch). Unlike rename_payee, this actually combines them. Split lines and scheduled transactions are not moved and are reported instead. The emptied payees stay in the payee list; the API can't delete payees. Run with dry_run=true first. Costs 1 request per source payee plus 2.",
-        inputSchema: Schema.object(
-            [
-                "plan_id": Schema.planId,
-                "from_payee_ids": Schema.stringArray("Payee IDs to merge away (up to \(maxMergeSources); see list_payees)"),
-                "to_payee_id": Schema.string("Payee ID to keep"),
-                "dry_run": Schema.boolean("Only report what would move (default false)"),
-            ],
-            required: ["from_payee_ids", "to_payee_id"]
-        ),
-        annotations: updateAnnotations
-    ) { args, client in
-        let planId = planId(args, client: client)
-        let fromIds = try requireStringArray(args, key: "from_payee_ids")
-        let toId = try requireString(args, key: "to_payee_id")
-        let dryRun = try optionalBool(args, key: "dry_run") ?? false
+        annotations: updateAnnotations,
+        input: MergePayeesArgs.self,
+        output: MergePayeesOut.self
+    ) { args, runtime in
+        let client = runtime.client
+        let planId = planId(args.plan_id, client: client)
+        guard !args.from_payee_ids.isEmpty, !args.from_payee_ids.contains(where: \.isEmpty) else {
+            throw YNABMCPError.invalidParameter("from_payee_ids", detail: "must be a non-empty array of strings")
+        }
+        let fromIds = args.from_payee_ids
+        let toId = try required(args.to_payee_id, "to_payee_id")
+        let dryRun = args.dry_run ?? false
         try validateMergeIds(from: fromIds, to: toId)
+        if !dryRun {
+            guard await runtime.confirm("Merge \(fromIds.count) payee(s) into payee \(toId)? Their transactions will be moved.") != .declined else {
+                throw YNABMCPError.declinedByUser(action: "Merging payees")
+            }
+        }
 
         let payees = Dictionary(
             try await client.listPayees(planId: planId).filter { !$0.deleted }.map { ($0.id, $0) },
@@ -67,16 +108,16 @@ extension ToolHandlers {
         }
 
         var all: [HybridTransaction] = []
-        var counts: [(String, Int)] = []
+        var counts: [(id: String, name: String, count: Int)] = []
         for id in fromIds {
             let transactions = try await client.transactionsByPayee(planId: planId, payeeId: id, query: TransactionQuery())
             all += transactions
-            counts.append((payees[id]?.name ?? id, transactions.filter { !$0.deleted }.count))
+            counts.append((id, payees[id]?.name ?? id, transactions.filter { !$0.deleted }.count))
         }
         let plan = PayeeMergePlan(all)
 
         var lines = [dryRun ? "# Merge Preview into \(target.name)\n" : "# Merged into \(target.name)\n"]
-        for (name, count) in counts {
+        for (_, name, count) in counts {
             lines.append("- **\(name)**: \(count) transaction\(count == 1 ? "" : "s")")
         }
         lines.append("- **Transactions to move**: \(plan.movable.count)")
@@ -84,11 +125,25 @@ extension ToolHandlers {
             lines.append("- **Split lines left as is**: \(plan.splitLines.count) (YNAB can't edit lines of an existing split)")
         }
 
+        var data = MergePayeesOut(
+            dry_run: dryRun,
+            target_payee_id: toId,
+            target_payee_name: target.name,
+            sources: counts.map { MergeSourceOut(payee_id: $0.id, payee_name: $0.name, transaction_count: $0.count) },
+            movable_count: plan.movable.count,
+            split_lines_left: plan.splitLines.count,
+            moved_count: nil,
+            not_moved_ids: [],
+            movable_transaction_ids: plan.movable.map(\.id)
+        )
+
         if !dryRun && !plan.movable.isEmpty {
             let updates = plan.movable.map { TransactionChanges(payeeId: toId).save(id: $0.id) }
             let updated = try await client.updateTransactions(planId: planId, transactions: updates)
             lines.append("- **Moved**: \(updated.count) of \(plan.movable.count)")
             let missing = Set(plan.movable.map(\.id)).subtracting(updated.map(\.id))
+            data.moved_count = updated.count
+            data.not_moved_ids = missing.sorted()
             if !missing.isEmpty {
                 lines.append("- **Not moved**: " + missing.sorted().map { "`\($0)`" }.joined(separator: ", "))
             }
@@ -101,7 +156,7 @@ extension ToolHandlers {
             plan.movable + plan.splitLines,
             title: dryRun ? "## Affected transactions\n" : "## Transactions\n"
         ))
-        return textResult(lines.joined(separator: "\n"))
+        return ToolOutput(text: lines.joined(separator: "\n"), data: data)
     }
 
     /// Checks that need no network: no duplicates, at most `maxMergeSources`, target not a source.

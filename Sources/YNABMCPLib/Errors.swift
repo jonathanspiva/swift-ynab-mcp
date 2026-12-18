@@ -1,4 +1,5 @@
 import Foundation
+import MCP
 import SwiftYNAB
 
 public enum YNABMCPError: Error, LocalizedError, CustomStringConvertible, Equatable {
@@ -7,6 +8,7 @@ public enum YNABMCPError: Error, LocalizedError, CustomStringConvertible, Equata
     case invalidParameter(String, detail: String)
     case readOnlyMode(tool: String)
     case unexpectedResponse(String)
+    case declinedByUser(action: String)
 
     public var description: String {
         switch self {
@@ -18,6 +20,8 @@ public enum YNABMCPError: Error, LocalizedError, CustomStringConvertible, Equata
             return "Invalid parameter '\(name)': \(detail)"
         case .readOnlyMode(let tool):
             return "'\(tool)' modifies YNAB data, but this server is running with YNAB_READ_ONLY enabled."
+        case .declinedByUser(let action):
+            return "\(action) was declined by the user. Nothing was changed."
         case .unexpectedResponse(let detail):
             return "Unexpected response from YNAB: \(detail)"
         }
@@ -37,6 +41,40 @@ public enum ErrorFormatter {
         default:
             return error.localizedDescription
         }
+    }
+
+    /// Message for arguments that did not decode into a tool's input type.
+    static func argumentMessage(for error: Error, tool: String) -> String {
+        let detail: String
+        switch error {
+        case let error as DecodingError:
+            switch error {
+            case .keyNotFound(let key, _):
+                detail = "missing required parameter '\(key.stringValue)'"
+            case .typeMismatch(_, let context), .valueNotFound(_, let context), .dataCorrupted(let context):
+                let path = context.codingPath.map(\.stringValue).joined(separator: ".")
+                detail = path.isEmpty ? context.debugDescription : "'\(path)': \(context.debugDescription)"
+            @unknown default:
+                detail = error.localizedDescription
+            }
+        case MCPError.invalidParams(let message):
+            detail = Self.decodeDetail(message ?? "")
+        default:
+            detail = Self.decodeDetail(String(describing: error))
+        }
+        return "Invalid arguments for \(tool): \(detail). Check the tool's input schema."
+    }
+
+    /// Boil the SDK's decode failure down to the part the model can act on.
+    static func decodeDetail(_ raw: String) -> String {
+        if let range = raw.range(of: #"does not contain a property '([^']+)'"#, options: .regularExpression) {
+            let name = raw[range].split(separator: "'")[1]
+            return "missing required parameter '\(name)'"
+        }
+        if let range = raw.range(of: #"Unexpected rawValue "[^"]*" for \w+"#, options: .regularExpression) {
+            return "\(raw[range]) (use one of the values listed in the input schema)"
+        }
+        return raw.components(separatedBy: "\nContent:").first ?? raw
     }
 
     static func message(for error: SwiftYNABError) -> String {
