@@ -141,7 +141,8 @@ public enum Recurring {
             guard let cadence = cadence(forGaps: gaps) else { continue }
 
             let amounts = kept.map { Double($0.0.amount) }
-            let typical = Int(median(amounts).rounded())
+            // The median of an even count can fall between cents; keep whole cents.
+            let typical = Formatters.roundToCents(Int(median(amounts).rounded()))
             let varies = amounts.contains { abs($0 - Double(typical)) > abs(Double(typical)) * 0.10 }
 
             let lastDate = kept.last!.1
@@ -170,7 +171,7 @@ public enum Recurring {
                 nextExpected: iso(next),
                 active: active,
                 categoryName: category,
-                monthlyEquivalent: Int((Double(typical) * 30.4375 / cadence.days).rounded())
+                monthlyEquivalent: Formatters.roundToCents(Int((Double(typical) * 30.4375 / cadence.days).rounded()))
             ))
         }
 

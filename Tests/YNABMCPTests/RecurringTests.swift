@@ -107,6 +107,17 @@ struct RecurringTests {
         #expect(charge.typicalAmount == -72_500)
     }
 
+    @Test("Amounts are whole cents even when the median falls between two")
+    func wholeCents() throws {
+        let lines = [
+            Self.line("2026-09-01", -138_680, payee: "Phone"), Self.line("2026-10-01", -138_690, payee: "Phone"),
+            Self.line("2026-11-01", -138_680, payee: "Phone"), Self.line("2026-12-01", -138_690, payee: "Phone"),
+        ]
+        let charge = try #require(Recurring.detect(lines, today: Self.today("2026-12-10")).first)
+        #expect(charge.typicalAmount % 10 == 0)
+        #expect(charge.monthlyEquivalent % 10 == 0)
+    }
+
     @Test("A stopped charge is hidden unless inactive ones are requested")
     func inactive() throws {
         let old = [
