@@ -1,5 +1,5 @@
 import Foundation
-import MCP
+import FoundationModels
 import SwiftYNAB
 
 /// Field changes for one transaction in a bulk update. nil means "leave as is".
@@ -70,45 +70,102 @@ public struct TransactionChanges: Equatable, Sendable {
     }
 }
 
+@Generable(description: "Changes for one transaction. Overrides the top-level fields for this transaction.")
+struct BulkUpdateItem: Sendable {
+    @Guide(description: "Transaction ID")
+    var transaction_id: String
+    @Guide(description: "Category ID")
+    var category_id: String?
+    @Guide(description: "Payee name")
+    var payee_name: String?
+    @Guide(description: "Memo")
+    var memo: String?
+    @Guide(description: "Date (YYYY-MM-DD)")
+    var date: String?
+    @Guide(description: "Approved status")
+    var approved: Bool?
+    var flag_color: FlagColorInput?
+    var cleared: ClearedInput?
+}
+
+@Generable(description: "Update many transactions")
+struct BulkUpdateArgs: Sendable {
+    @Guide(description: "Plan (budget) ID. Optional: defaults to the last-used plan, or YNAB_PLAN_ID if set. Use list_plans to see IDs.")
+    var plan_id: String?
+    @Guide(description: "Transaction IDs that get the top-level fields", .minimumCount(1))
+    var transaction_ids: [String]?
+    @Guide(description: "Category ID to set")
+    var category_id: String?
+    @Guide(description: "Payee name to set")
+    var payee_name: String?
+    @Guide(description: "Memo to set")
+    var memo: String?
+    @Guide(description: "Date to set (YYYY-MM-DD)")
+    var date: String?
+    @Guide(description: "Approved status to set")
+    var approved: Bool?
+    var flag_color: FlagColorInput?
+    var cleared: ClearedInput?
+    @Guide(description: "Per-transaction changes", .minimumCount(1))
+    var updates: [BulkUpdateItem]?
+}
+
 extension ToolHandlers {
 
     static let changeFieldNames = "payee_name, category_id, memo, date, cleared, approved, flag_color"
 
-    /// Read the change fields shared by bulk_update_transactions and its per-item `updates`.
-    static func parseChanges(_ args: [String: Value]) throws -> TransactionChanges {
+    /// Build the changes shared by bulk_update_transactions and its per-item `updates`, validating the date.
+    static func changes(
+        payeeName: String?,
+        categoryId: String?,
+        memo: String?,
+        date: String?,
+        cleared: ClearedInput?,
+        approved: Bool?,
+        flagColor: FlagColorInput?
+    ) throws -> TransactionChanges {
         TransactionChanges(
-            payeeName: args["payee_name"]?.stringValue,
-            categoryId: args["category_id"]?.stringValue,
-            memo: args["memo"]?.stringValue,
-            date: args["date"] == nil ? nil : try requireDateString(args, key: "date"),
-            cleared: try parseClearedStatus(args["cleared"]?.stringValue),
-            approved: try optionalBool(args, key: "approved"),
-            flagColor: try parseFlagColor(args["flag_color"]?.stringValue)
+            payeeName: payeeName,
+            categoryId: categoryId,
+            memo: memo,
+            date: try date.map { try requireDate($0, "date") },
+            cleared: cleared?.ynab,
+            approved: approved,
+            flagColor: flagColor?.ynab
         )
     }
 
     /// Build the YNAB payload for bulk_update_transactions. Shared fields apply to every listed
     /// transaction; each entry in `updates` can override them for its own transaction.
     /// Order follows `transaction_ids`, then any IDs that appear only in `updates`.
-    public static func buildBulkUpdates(_ args: [String: Value]) throws -> [SaveTransactionWithIdOrImportId] {
-        let shared = try parseChanges(args)
-        let sharedIds = args["transaction_ids"] == nil ? [] : try requireStringArray(args, key: "transaction_ids")
+    static func buildBulkUpdates(_ args: BulkUpdateArgs) throws -> [SaveTransactionWithIdOrImportId] {
+        let shared = try changes(
+            payeeName: args.payee_name, categoryId: args.category_id, memo: args.memo, date: args.date,
+            cleared: args.cleared, approved: args.approved, flagColor: args.flag_color
+        )
+        let sharedIds = args.transaction_ids ?? []
+        if let ids = args.transaction_ids, ids.isEmpty || ids.contains(where: \.isEmpty) {
+            throw YNABMCPError.invalidParameter("transaction_ids", detail: "must be a non-empty array of strings")
+        }
 
         var perItem: [String: TransactionChanges] = [:]
         var order = sharedIds
-        if let raw = args["updates"], !raw.isNull {
-            guard let items = raw.arrayValue, !items.isEmpty else {
+        if let items = args.updates {
+            guard !items.isEmpty else {
                 throw YNABMCPError.invalidParameter("updates", detail: "must be a non-empty array")
             }
             for (index, item) in items.enumerated() {
-                guard let fields = item.objectValue,
-                      let id = fields["transaction_id"]?.stringValue, !id.isEmpty else {
+                guard !item.transaction_id.isEmpty else {
                     throw YNABMCPError.invalidParameter("updates", detail: "item \(index + 1) needs a transaction_id")
                 }
+                let id = item.transaction_id
                 guard perItem[id] == nil else {
                     throw YNABMCPError.invalidParameter("updates", detail: "transaction `\(id)` is listed twice")
                 }
-                perItem[id] = try parseChanges(fields)
+                perItem[id] = try changes(
+                    payeeName: item.payee_name, categoryId: item.category_id, memo: item.memo, date: item.date,
+                    cleared: item.cleared, approved: item.approved, flagColor: item.flag_color
+                )
                 if !sharedIds.contains(id) { order.append(id) }
             }
         }

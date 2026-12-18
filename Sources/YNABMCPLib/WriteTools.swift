@@ -69,32 +69,20 @@ extension ToolHandlers {
         name: "create_transaction",
         title: "Create transaction",
         description: "Create a transaction. Amount is in currency units (negative for spending). New transactions are approved unless approved=false. For a transfer, pass transfer_account_id (amount is from account_id's side: negative moves money out of it). For a split, pass subtransactions.",
-        inputSchema: Schema.object(
-            [
-                "plan_id": Schema.planId,
-                "account_id": Schema.string("Account ID (see list_accounts)"),
-                "date": Schema.date("Transaction date"),
-                "amount": Schema.amount,
-                "payee_name": Schema.string("Payee name. YNAB matches an existing payee or creates one."),
-                "transfer_account_id": Schema.transferAccountId,
-                "category_id": Schema.string("Category ID (see list_categories). Omit for splits and for transfers between on-budget accounts."),
-                "memo": Schema.string("Memo"),
-                "cleared": Schema.cleared,
-                "approved": Schema.boolean("Approved status (default true)"),
-                "flag_color": Schema.flagColor,
-                "subtransactions": Schema.subtransactions,
-            ],
-            required: ["account_id", "date", "amount"]
-        ),
-        annotations: createAnnotations
-    ) { args, client in
-        let planId = planId(args, client: client)
-        let amount = Formatters.milliunits(from: try requireDouble(args, key: "amount"))
-        let transferAccountId = try optionalTransferAccount(args)
-        let splitLines = try parseSplitLines(args)
+        annotations: createAnnotations,
+        input: CreateTransactionArgs.self,
+        output: TransactionOut.self
+    ) { args, runtime in
+        let client = runtime.client
+        let planId = planId(args.plan_id, client: client)
+        let amount = Formatters.milliunits(from: args.amount)
+        let transferAccountId = try transferAccount(args.transfer_account_id, payeeName: args.payee_name)
+        let splitLines = try splitLines(from: args.subtransactions)
         if let splitLines {
             try validateSplitTotal(splitLines, total: amount)
         }
+        let accountId = try required(args.account_id, "account_id")
+        let date = try requireDate(args.date, "date")
         let transferPayees = try await transferPayeeIds(
             for: [transferAccountId].compactMap { $0 } + (splitLines ?? []).compactMap(\.transferAccountId),
             planId: planId,
@@ -102,65 +90,53 @@ extension ToolHandlers {
         )
 
         let transaction = NewTransaction(
-            accountId: try requireString(args, key: "account_id"),
-            date: try requireDateString(args, key: "date"),
+            accountId: accountId,
+            date: date,
             amount: Int64(amount),
             payeeId: transferAccountId.flatMap { transferPayees[$0] },
-            payeeName: args["payee_name"]?.stringValue,
-            categoryId: args["category_id"]?.stringValue,
-            memo: args["memo"]?.stringValue,
-            cleared: try parseClearedStatus(args["cleared"]?.stringValue) ?? .uncleared,
-            approved: try optionalBool(args, key: "approved") ?? true,
-            flagColor: try parseFlagColor(args["flag_color"]?.stringValue),
+            payeeName: args.payee_name,
+            categoryId: args.category_id,
+            memo: args.memo,
+            cleared: args.cleared?.ynab ?? .uncleared,
+            approved: args.approved ?? true,
+            flagColor: args.flag_color?.ynab,
             subtransactions: splitLines.map { saveSubtransactions($0, transferPayees: transferPayees) },
             importId: nil
         )
         let created = try await client.createTransaction(planId: planId, transaction: transaction)
-        return textResult(Formatters.formatTransactionDetail(created, heading: "Transaction Created"))
+        return ToolOutput(
+            text: Formatters.formatTransactionDetail(created, heading: "Transaction Created"),
+            data: TransactionOut(created)
+        )
     }
 
     static let updateTransaction = ToolSpec(
         name: "update_transaction",
         title: "Update transaction",
         description: "Update one transaction. Only the fields you pass are changed. Amount is in currency units (negative for spending). Pass transfer_account_id to turn it into a transfer (YNAB creates the other side; delete any duplicate already imported there). Pass subtransactions to split a transaction that isn't already split; YNAB does not allow editing the lines of an existing split.",
-        inputSchema: Schema.object(
-            [
-                "plan_id": Schema.planId,
-                "transaction_id": Schema.string("Transaction ID"),
-                "account_id": Schema.string("Move the transaction to this account"),
-                "date": Schema.date("Transaction date"),
-                "amount": Schema.amount,
-                "payee_name": Schema.string("Payee name"),
-                "transfer_account_id": Schema.transferAccountId,
-                "category_id": Schema.string("Category ID (see list_categories)"),
-                "memo": Schema.string("Memo"),
-                "cleared": Schema.cleared,
-                "approved": Schema.boolean("Approved status"),
-                "flag_color": Schema.flagColor,
-                "subtransactions": Schema.subtransactions,
-            ],
-            required: ["transaction_id"]
-        ),
-        annotations: updateAnnotations
-    ) { args, client in
-        let planId = planId(args, client: client)
-        let transactionId = try requireString(args, key: "transaction_id")
-        let date: String? = args["date"] == nil ? nil : try requireDateString(args, key: "date")
-        let amount = try optionalDouble(args, key: "amount").map { Formatters.milliunits(from: $0) }
-        let transferAccountId = try optionalTransferAccount(args)
-        let splitLines = try parseSplitLines(args)
+        annotations: updateAnnotations,
+        input: UpdateTransactionArgs.self,
+        output: TransactionOut.self
+    ) { args, runtime in
+        let client = runtime.client
+        let planId = planId(args.plan_id, client: client)
+        let transactionId = try required(args.transaction_id, "transaction_id")
+        let date = try args.date.map { try requireDate($0, "date") }
+        let amount = args.amount.map { Formatters.milliunits(from: $0) }
+        let transferAccountId = try transferAccount(args.transfer_account_id, payeeName: args.payee_name)
+        let splitLines = try splitLines(from: args.subtransactions)
 
         var changes = ExistingTransaction(
-            accountId: args["account_id"]?.stringValue,
+            accountId: args.account_id,
             date: date,
             amount: amount.map(Int64.init),
             payeeId: nil,
-            payeeName: args["payee_name"]?.stringValue,
-            categoryId: args["category_id"]?.stringValue,
-            memo: args["memo"]?.stringValue,
-            cleared: try parseClearedStatus(args["cleared"]?.stringValue),
-            approved: try optionalBool(args, key: "approved"),
-            flagColor: try parseFlagColor(args["flag_color"]?.stringValue),
+            payeeName: args.payee_name,
+            categoryId: args.category_id,
+            memo: args.memo,
+            cleared: args.cleared?.ynab,
+            approved: args.approved,
+            flagColor: args.flag_color?.ynab,
             subtransactions: nil
         )
         guard changes.hasChanges || transferAccountId != nil || splitLines != nil else {
@@ -200,46 +176,25 @@ extension ToolHandlers {
             transactionId: transactionId,
             transaction: changes
         )
-        return textResult(Formatters.formatTransactionDetail(updated, heading: "Transaction Updated"))
+        return ToolOutput(
+            text: Formatters.formatTransactionDetail(updated, heading: "Transaction Updated"),
+            data: TransactionOut(updated)
+        )
     }
 
     static let bulkUpdateTransactions = ToolSpec(
         name: "bulk_update_transactions",
         title: "Bulk update transactions",
         description: "Update many transactions in one API call. Fields at the top level apply to every ID in transaction_ids. To give each transaction its own changes (e.g. a cleaned-up payee_name and a location memo per transaction), pass updates: a list of {transaction_id, ...fields}; these override the top-level fields. The two can be combined.",
-        inputSchema: Schema.object(
-            [
-                "plan_id": Schema.planId,
-                "transaction_ids": Schema.stringArray("Transaction IDs that get the top-level fields"),
-                "category_id": Schema.string("Category ID to set"),
-                "payee_name": Schema.string("Payee name to set"),
-                "memo": Schema.string("Memo to set"),
-                "date": Schema.date("Date to set"),
-                "approved": Schema.boolean("Approved status to set"),
-                "flag_color": Schema.flagColor,
-                "cleared": Schema.cleared,
-                "updates": Schema.objectArray(
-                    "Per-transaction changes",
-                    items: [
-                        "transaction_id": Schema.string("Transaction ID"),
-                        "category_id": Schema.string("Category ID"),
-                        "payee_name": Schema.string("Payee name"),
-                        "memo": Schema.string("Memo"),
-                        "date": Schema.date("Date"),
-                        "approved": Schema.boolean("Approved status"),
-                        "flag_color": Schema.flagColor,
-                        "cleared": Schema.cleared,
-                    ],
-                    required: ["transaction_id"]
-                ),
-            ]
-        ),
-        annotations: updateAnnotations
-    ) { args, client in
+        annotations: updateAnnotations,
+        input: BulkUpdateArgs.self,
+        output: BulkUpdateOut.self
+    ) { args, runtime in
+        let client = runtime.client
         let transactions = try buildBulkUpdates(args)
         let ids = transactions.compactMap(\.id)
         let updated = try await client.updateTransactions(
-            planId: planId(args, client: client),
+            planId: planId(args.plan_id, client: client),
             transactions: transactions
         )
         var title = "# Bulk Update Complete\n\nUpdated \(updated.count) of \(ids.count) transactions.\n"
@@ -247,7 +202,15 @@ extension ToolHandlers {
         if !missing.isEmpty {
             title += "Not updated: " + missing.sorted().map { "`\($0)`" }.joined(separator: ", ") + "\n"
         }
-        return textResult(Formatters.formatTransactionDetailTable(updated, title: title))
+        return ToolOutput(
+            text: Formatters.formatTransactionDetailTable(updated, title: title),
+            data: BulkUpdateOut(
+                updated_count: updated.count,
+                requested_count: ids.count,
+                not_updated: missing.sorted(),
+                transactions: updated.map(TransactionOut.init)
+            )
+        )
     }
 
     // MARK: - Payees
@@ -256,26 +219,24 @@ extension ToolHandlers {
         name: "rename_payee",
         title: "Rename payee",
         description: "Rename a payee everywhere it is used. This does not merge duplicate payees; do that in the YNAB app.",
-        inputSchema: Schema.object(
-            [
-                "plan_id": Schema.planId,
-                "payee_id": Schema.string("Payee ID (see list_payees)"),
-                "name": Schema.string("New payee name (max 500 characters)"),
-            ],
-            required: ["payee_id", "name"]
-        ),
-        annotations: updateAnnotations
-    ) { args, client in
-        let name = try requireString(args, key: "name")
+        annotations: updateAnnotations,
+        input: RenamePayeeArgs.self,
+        output: RenamedPayeeOut.self
+    ) { args, runtime in
+        let client = runtime.client
+        let name = try required(args.name, "name")
         guard name.count <= 500 else {
             throw YNABMCPError.invalidParameter("name", detail: "must be 500 characters or fewer")
         }
         let payee = try await client.renamePayee(
-            planId: planId(args, client: client),
-            payeeId: try requireString(args, key: "payee_id"),
+            planId: planId(args.plan_id, client: client),
+            payeeId: try required(args.payee_id, "payee_id"),
             name: name
         )
-        return textResult("# Payee Renamed\n\n- **Name**: \(payee.name)\n- **ID**: `\(payee.id)`")
+        return ToolOutput(
+            text: "# Payee Renamed\n\n- **Name**: \(payee.name)\n- **ID**: `\(payee.id)`",
+            data: RenamedPayeeOut(id: payee.id, name: payee.name)
+        )
     }
 
     // MARK: - Categories
@@ -284,23 +245,17 @@ extension ToolHandlers {
         name: "set_category_assigned",
         title: "Set category assigned amount",
         description: "Set the amount assigned (budgeted) to a category for a month. This replaces the current assigned amount; it does not add to it.",
-        inputSchema: Schema.object(
-            [
-                "plan_id": Schema.planId,
-                "month": Schema.month,
-                "category_id": Schema.string("Category ID (see list_categories)"),
-                "amount": Schema.number("Total amount to assign for the month, in currency units (e.g. 500.00)"),
-            ],
-            required: ["month", "category_id", "amount"]
-        ),
-        annotations: updateAnnotations
-    ) { args, client in
-        let month = try requireMonth(args)
+        annotations: updateAnnotations,
+        input: SetCategoryAssignedArgs.self,
+        output: CategoryAssignedOut.self
+    ) { args, runtime in
+        let client = runtime.client
+        let month = try requireMonth(args.month)
         let category = try await client.updateCategoryAssigned(
-            planId: planId(args, client: client),
+            planId: planId(args.plan_id, client: client),
             month: month,
-            categoryId: try requireString(args, key: "category_id"),
-            budgeted: Formatters.milliunits(from: try requireDouble(args, key: "amount"))
+            categoryId: try required(args.category_id, "category_id"),
+            budgeted: Formatters.milliunits(from: args.amount)
         )
         let money = Formatters.money
         let lines = [
@@ -311,7 +266,17 @@ extension ToolHandlers {
             "- **Activity**: \(money(category.activity, category.activityFormatted))",
             "- **Available**: \(money(category.balance, category.balanceFormatted))",
         ]
-        return textResult(lines.joined(separator: "\n"))
+        return ToolOutput(
+            text: lines.joined(separator: "\n"),
+            data: CategoryAssignedOut(
+                category_id: category.id,
+                category_name: category.name,
+                month: month,
+                assigned: Formatters.units(category.budgeted),
+                activity: Formatters.units(category.activity),
+                available: Formatters.units(category.balance)
+            )
+        )
     }
 }
 
