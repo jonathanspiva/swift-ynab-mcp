@@ -7,14 +7,20 @@ import Foundation
 /// wants `null` to clear a flag, and SwiftYNAB can't send one (it omits nil fields). This
 /// protocol sits in the URLSession SwiftYNAB uses and rewrites that one field on the way out.
 enum FlagClearing {
+    /// `"flag_color"`, a colon (SwiftYNAB pretty-prints, so spaces are allowed), then `""`.
+    private static let emptyFlag = try! NSRegularExpression(pattern: #""flag_color"(\s*):(\s*)"""#)
+
     /// Replace every empty flag color in a JSON request body with null.
     static func rewrite(_ body: Data) -> Data {
-        guard let text = String(data: body, encoding: .utf8), text.contains(#""flag_color":"""#) else {
-            return body
-        }
-        // A memo or payee containing this text would be escaped (`\"flag_color\":\"\"`), so only
-        // real fields match.
-        return Data(text.replacingOccurrences(of: #""flag_color":"""#, with: #""flag_color":null"#).utf8)
+        guard let text = String(data: body, encoding: .utf8) else { return body }
+        let range = NSRange(text.startIndex..., in: text)
+        guard emptyFlag.firstMatch(in: text, range: range) != nil else { return body }
+        // A memo or payee containing this text is escaped (`\"flag_color\"...`), so only real
+        // fields match.
+        let result = emptyFlag.stringByReplacingMatches(
+            in: text, range: range, withTemplate: #""flag_color"$1:$2null"#
+        )
+        return Data(result.utf8)
     }
 
     private static let lastErrorLock = NSLock()
@@ -68,8 +74,9 @@ final class FlagNullingProtocol: URLProtocol, @unchecked Sendable {
             outgoing.httpBodyStream = nil
             outgoing.httpBody = rewritten
             let text = String(data: rewritten, encoding: .utf8) ?? ""
-            if let range = text.range(of: #""flag_color":[^,}\]]*"#, options: .regularExpression) {
-                sentFlag = String(text[range]).replacingOccurrences(of: #""flag_color":"#, with: "")
+            if let range = text.range(of: #""flag_color"\s*:\s*[^,}\s\]]*"#, options: .regularExpression) {
+                sentFlag = String(text[range]).components(separatedBy: ":").dropFirst().joined(separator: ":")
+                    .trimmingCharacters(in: .whitespaces)
             }
         } else {
             sentFlag = "(no body read)"
