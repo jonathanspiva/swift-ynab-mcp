@@ -12,7 +12,7 @@ jobs:
     # (tools 6.2, macOS 26) is kept at what GitHub can run.
     runs-on: macos-26
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Toolchain
         run: swift --version
       - name: Build
