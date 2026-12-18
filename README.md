@@ -150,6 +150,7 @@ This server includes write tools that modify your live YNAB data. **[Export your
 
 - Only tested with [Claude Code](https://docs.anthropic.com/en/docs/claude-code). It should work with any MCP client, but your mileage may vary.
 - Write tools modify your actual YNAB data. Use with care.
+- Destructive tools (`delete_transaction`, `delete_scheduled_transaction`, and `merge_payees` without `dry_run`) ask for confirmation through MCP elicitation when the client supports it. Claude Code does not show these prompts (checked 2026-12-17), so there they run without asking. Use `YNAB_READ_ONLY=1` if you want no write access, and review IDs before calling them.
 - Amounts are in your plan's currency units (e.g. `-25.50`), not YNAB's native milliunits. Output uses YNAB's own currency formatting.
 - YNAB renamed "budgets" to "plans" in 2026; this server follows the new API naming.
 - IDs can be discovered with the read tools (`list_accounts`, `list_categories`, `list_payees`).
