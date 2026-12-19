@@ -222,8 +222,34 @@ struct PayeeAndScheduledTests {
         }
         #expect(try ann("delete_scheduled_transaction").destructiveHint == true)
         #expect(try ann("merge_payees").idempotentHint == true)
+        #expect(try ann("merge_payees").destructiveHint == true)
         #expect(try ann("create_account").idempotentHint == false)
         #expect(try ann("list_scheduled_transactions").readOnlyHint == true)
+    }
+
+    @Test("Merge summary: dry run says nothing changed; a failed source is called out")
+    func mergeSummary() {
+        func source(_ id: String, merged: Bool?, error: String? = nil) -> MergeSourceOut {
+            MergeSourceOut(payee_id: id, payee_name: "Name \(id)", transaction_count: 2, split_line_count: 1,
+                           scheduled_count: 0, merged: merged, error: error)
+        }
+        func out(dryRun: Bool, sources: [MergeSourceOut]) -> MergePayeesOut {
+            MergePayeesOut(dry_run: dryRun, target_payee_id: "t", target_payee_name: "Target", sources: sources,
+                           transaction_count: 4, split_line_count: 2, scheduled_count: 0,
+                           merged_payee_ids: sources.filter { $0.merged == true }.map(\.payee_id), transaction_ids: [])
+        }
+        let preview = ToolHandlers.mergeSummary(out(dryRun: true, sources: [source("a", merged: nil)]), affected: [])
+        #expect(preview.contains("Merge Preview into Target"))
+        #expect(preview.contains("2 transactions, 1 split line"))
+        #expect(preview.contains("nothing was changed"))
+
+        let partial = ToolHandlers.mergeSummary(
+            out(dryRun: false, sources: [source("a", merged: true), source("b", merged: false, error: "HTTP 400")]),
+            affected: []
+        )
+        #expect(partial.contains("Name a**: 2 transactions, 1 split line (merged and deleted)"))
+        #expect(partial.contains("NOT merged: HTTP 400"))
+        #expect(partial.contains("1 payee(s) were not merged"))
     }
 
     // MARK: - Confirmation

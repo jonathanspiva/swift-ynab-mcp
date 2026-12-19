@@ -1,9 +1,9 @@
 ## Now
-- [ ] Rest of SwiftYNAB coverage (see api-coverage.md): `create_transactions` (batch), `import_transactions`, `list_money_movements`, `create_payee`, `get_payee`, `list_payee_locations`, `get_scheduled_transaction`, `get_plan_settings`, `get_user`, full plan export
 - [ ] Confirm the delete/merge confirmation prompt actually appeared in Claude Code (2026-12-17 live check: delete_transaction ran without a visible failure; unclear whether a prompt was shown)
 
 ## Later
-- [ ] Payee delete with `replacement_payee_id` (API v1.95, not in SwiftYNAB 5.1.0): PR to SwiftYNAB, then rebuild `merge_payees` on it (one request, no empty payees left, split lines move too)
+- [ ] Full plan export to a JSON file (a backup before big write sessions); `get_plan_overview` only returns counts
+- [ ] Send SwiftYNAB a PR for `DELETE /payees/{id}` (`replacement_payee_id`), then switch `YNABClient.deletePayee` off its direct request
 - [ ] Balance forecast: project account balances forward from scheduled transactions plus `recurring_charges` results (YNAB currently has no scheduled transactions, so detection has to feed it)
 - [ ] Delta sync / short-lived cache via `server_knowledge` to save rate-limit budget
 - [ ] MCP prompts (e.g. payee cleanup with the naming conventions) and resources (accounts, categories)
@@ -13,6 +13,13 @@
 - [ ] Bulk delete transactions (too destructive for an MCP tool)
 
 ## Done
+- [x] Live check of the category group tools (2026-12-18): `create_category_group`, `update_category_group`, and in that group `create_category` with a yearly target, `update_category` to a weekly target, a move to another group and back with `remove_goal_target`. The test group "ynab-mcp test group (delete me)" has to be deleted in the YNAB app (the API can't)
+- [x] Live check of the rebuilt `merge_payees` (2026-12-18): two sources into one target; the dry run counted 1 transaction, 2 split lines and 1 scheduled transaction correctly; the merge moved all of them and both sources then 404. Also the first live run of `get_scheduled_transaction`. Test data deleted
+- [x] Live check of `create_payee` and `delete_payee` (2026-12-18): deleting with a replacement moved a plain transaction and a split line; deleting without one worked; a deleted payee then 404s; a bad ID gives the lookup hint. `merge_payees` rebuilt on it: split lines, scheduled transactions, rules and locations now move and the old payees are deleted (now marked destructive)
+- [x] `delete_payee` (direct request, since SwiftYNAB lacks it); `import_id` docs warn that deleted transactions keep their IDs (found in live check) (2026-12-18)
+- [x] Live check of `create_transactions` (2026-12-18): a payee row plus a transfer row, the repeat import_id skipped, a bad row rejected before sending, and a deleted transaction's import_id still blocks reuse. `import_transactions`: ran, nothing new
+- [x] Live check of the new read tools (2026-12-18): `get_user`, `get_plan_settings`, `get_payee`, `list_payee_locations` (filtered and all 41 with names), `list_money_movements` with `month` and `include_groups`, `get_plan_overview` (7,242 transactions, 3,555 payees). `get_scheduled_transaction` not run: the plan has no scheduled transactions
+- [x] Every SwiftYNAB endpoint has a tool (2026-12-18): `create_transactions`, `import_transactions`, `create_payee`, `get_payee`, `list_payee_locations`, `list_money_movements`, `get_scheduled_transaction`, `get_plan_settings`, `get_plan_overview`, `get_user`; `create_transaction` shares the batch validator
 - [x] Live check of the category tools (2026-12-18): `get_category` with and without `month`, `update_category` note, monthly target (becomes NEED), `remove_goal_target` and clearing the note with "". Group tools not run live: a test group can't be deleted through the API
 - [x] Category tools: `get_category`, `create_category_group`, `update_category_group`, `create_category`, `update_category` (goal rules checked against API spec v1.95.0); api-coverage.md maps every endpoint (2026-12-18)
 - [x] `recurring_charges` tool: detects regular charges and deposits from history (cadence, typical amount, next expected, monthly equivalent) (2026-12-17)
