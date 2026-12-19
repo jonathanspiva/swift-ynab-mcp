@@ -14,6 +14,7 @@
 - [ ] Bulk delete transactions (too destructive for an MCP tool)
 
 ## Done
+- [x] Live check of the new read tools (2026-12-18): `get_user`, `get_plan_settings`, `get_payee`, `list_payee_locations` (filtered and all 41 with names), `list_money_movements` with `month` and `include_groups`, `get_plan_overview` (7,242 transactions, 3,555 payees). `get_scheduled_transaction` not run: the plan has no scheduled transactions
 - [x] Every SwiftYNAB endpoint has a tool (2026-12-18): `create_transactions`, `import_transactions`, `create_payee`, `get_payee`, `list_payee_locations`, `list_money_movements`, `get_scheduled_transaction`, `get_plan_settings`, `get_plan_overview`, `get_user`; `create_transaction` shares the batch validator
 - [x] Live check of the category tools (2026-12-18): `get_category` with and without `month`, `update_category` note, monthly target (becomes NEED), `remove_goal_target` and clearing the note with "". Group tools not run live: a test group can't be deleted through the API
 - [x] Category tools: `get_category`, `create_category_group`, `update_category_group`, `create_category`, `update_category` (goal rules checked against API spec v1.95.0); api-coverage.md maps every endpoint (2026-12-18)
