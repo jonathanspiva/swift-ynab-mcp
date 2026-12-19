@@ -13,6 +13,7 @@
 - [ ] Bulk delete transactions (too destructive for an MCP tool)
 
 ## Done
+- [x] Live check of the category group tools (2026-12-18): `create_category_group`, `update_category_group`, and in that group `create_category` with a yearly target, `update_category` to a weekly target, a move to another group and back with `remove_goal_target`. The test group "ynab-mcp test group (delete me)" has to be deleted in the YNAB app (the API can't)
 - [x] Live check of the rebuilt `merge_payees` (2026-12-18): two sources into one target; the dry run counted 1 transaction, 2 split lines and 1 scheduled transaction correctly; the merge moved all of them and both sources then 404. Also the first live run of `get_scheduled_transaction`. Test data deleted
 - [x] Live check of `create_payee` and `delete_payee` (2026-12-18): deleting with a replacement moved a plain transaction and a split line; deleting without one worked; a deleted payee then 404s; a bad ID gives the lookup hint. `merge_payees` rebuilt on it: split lines, scheduled transactions, rules and locations now move and the old payees are deleted (now marked destructive)
 - [x] `delete_payee` (direct request, since SwiftYNAB lacks it); `import_id` docs warn that deleted transactions keep their IDs (found in live check) (2026-12-18)
