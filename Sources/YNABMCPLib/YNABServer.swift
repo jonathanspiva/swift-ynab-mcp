@@ -12,7 +12,7 @@ public enum ServerInfo {
         var text = """
         Tools for a YNAB (You Need A Budget) account.
 
-        - Every tool takes an optional plan_id. When omitted it uses `\(defaultPlanId)`. Call list_plans only if the user has several plans.
+        - Every tool except get_user takes an optional plan_id. When omitted it uses `\(defaultPlanId)`. Call list_plans only if the user has several plans.
         - Amounts in and out are in the plan's currency units (e.g. -42.50), not YNAB milliunits. Negative is an outflow.
         - Dates are YYYY-MM-DD. Months are YYYY-MM-01 or 'current'.
         - Look up IDs with list_accounts, list_categories, and list_payees before writing.

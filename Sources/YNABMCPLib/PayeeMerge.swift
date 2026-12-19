@@ -78,7 +78,7 @@ extension ToolHandlers {
         name: "merge_payees",
         title: "Merge payees",
         description: "Merge one or more payees into another existing payee (by ID, so duplicate names can't cause a mismatch). YNAB moves each source payee's transactions, split lines, scheduled transactions, rename rules and locations to the target, then deletes the source payee. Unlike rename_payee, this actually combines them. Run with dry_run=true first to see what moves. Confirm with the user first; this can't be undone. Costs 2 requests plus 1 per source payee for a dry run, and 1 more per source to merge.",
-        annotations: deleteAnnotations,
+        annotations: mergeAnnotations,
         input: MergePayeesArgs.self,
         output: MergePayeesOut.self
     ) { args, runtime in
@@ -130,14 +130,14 @@ extension ToolHandlers {
 
         var merged: [String] = []
         if !dryRun {
-            // Ask only now, so the question names the payees and says what moves.
-            guard await runtime.confirm(mergeQuestion(sources, targetName: target.name)) != .declined else {
-                throw YNABMCPError.declinedByUser(action: "Merging payees")
-            }
-            // Never start a merge that the rate limit would stop halfway.
+            // Never start (or ask about) a merge that the rate limit would stop halfway.
             let remaining = await client.remainingRequests()
             guard remaining >= sources.count else {
                 throw YNABMCPError.rateLimited(remaining: remaining)
+            }
+            // Ask only now, so the question names the payees and says what moves.
+            guard await runtime.confirm(mergeQuestion(sources, targetName: target.name)) != .declined else {
+                throw YNABMCPError.declinedByUser(action: "Merging payees")
             }
             for index in sources.indices {
                 try Task.checkCancellation()
@@ -147,6 +147,10 @@ extension ToolHandlers {
                     merged.append(sources[index].payee_id)
                 } catch is CancellationError {
                     throw CancellationError()
+                } catch let error as URLError {
+                    // No reply: YNAB may still have done the delete.
+                    sources[index].merged = false
+                    sources[index].error = "no reply from YNAB (\(error.localizedDescription)); it may have merged, check list_payees"
                 } catch {
                     sources[index].merged = false
                     sources[index].error = ErrorFormatter.message(for: error)
@@ -229,4 +233,14 @@ extension ToolHandlers {
             throw YNABMCPError.invalidParameter("from_payee_ids", detail: "must not include to_payee_id")
         }
     }
+}
+
+extension ToolHandlers {
+    /// Destructive, and not idempotent: a repeat call fails because the source payees are gone.
+    static let mergeAnnotations = MCP.Tool.Annotations(
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: false
+    )
 }

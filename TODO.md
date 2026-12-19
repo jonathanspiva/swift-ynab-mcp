@@ -2,6 +2,7 @@
 - [ ] Confirm the delete/merge confirmation prompt actually appeared in Claude Code (2026-12-17 live check: delete_transaction ran without a visible failure; unclear whether a prompt was shown)
 
 ## Later
+- [ ] Set payee `hidden`, `categorization` and `default_category_id` once SwiftYNAB supports them (or send PATCH payee directly)
 - [ ] Handler-level tests for the `merge_payees` delete loop (partial failure, rate limit, cancellation): needs a protocol or `URLProtocol` stub in front of `YNABClient`
 - [ ] Full plan export to a JSON file (a backup before big write sessions); `get_plan_overview` only returns counts
 - [ ] Send SwiftYNAB a PR for `DELETE /payees/{id}` (`replacement_payee_id`), then switch `YNABClient.deletePayee` off its direct request
@@ -14,6 +15,7 @@
 - [ ] Bulk delete transactions (too destructive for an MCP tool)
 
 ## Done
+- [x] Second Fable review of main (2026-12-18), fixes: request cost in the `delete_payee` description; payee fields SwiftYNAB lacks noted in api-coverage.md; `delete_payee` checks UUIDs (any letter case) before any request and refuses transfer payees; `merge_payees` checks the rate limit before asking, reports a missing reply as "may have merged", and is no longer marked idempotent; `get_user` exception in the plan_id note
 - [x] Fable review of v4.1.0..main (2026-12-18), all findings fixed: per-account `import_id` check in a batch; `goal_target` 0 refused (YNAB treats it as removal); `merge_payees` and `delete_payee` confirm after the lookup with names and counts; merges check the rate-limit budget first, error when nothing merged, flag partial merges and report only what moved; cancellation stops the loop; direct requests take only UUIDs and refuse redirects; an unreadable 2xx counts as deleted; smaller message and count fixes
 - [x] Live check of the category group tools (2026-12-18): `create_category_group`, `update_category_group`, and in that group `create_category` with a yearly target, `update_category` to a weekly target, a move to another group and back with `remove_goal_target`. The test group "ynab-mcp test group (delete me)" has to be deleted in the YNAB app (the API can't)
 - [x] Live check of the rebuilt `merge_payees` (2026-12-18): two sources into one target; the dry run counted 1 transaction, 2 split lines and 1 scheduled transaction correctly; the merge moved all of them and both sources then 404. Also the first live run of `get_scheduled_transaction`. Test data deleted

@@ -221,7 +221,7 @@ struct PayeeAndScheduledTests {
             try #require(ToolHandlers.allTools.first { $0.name == name }).annotations
         }
         #expect(try ann("delete_scheduled_transaction").destructiveHint == true)
-        #expect(try ann("merge_payees").idempotentHint == true)
+        #expect(try ann("merge_payees").idempotentHint == false)
         #expect(try ann("merge_payees").destructiveHint == true)
         #expect(try ann("create_account").idempotentHint == false)
         #expect(try ann("list_scheduled_transactions").readOnlyHint == true)
