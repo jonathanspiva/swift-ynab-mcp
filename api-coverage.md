@@ -99,6 +99,7 @@ Every endpoint SwiftYNAB supports has a tool, except the month-scoped transactio
   - Without a replacement payee, the transactions are left with no payee.
   - Transfer, Starting Balance and balance adjustment payees can't be deleted.
   - When SwiftYNAB adds it, switch the client method over and drop the direct request.
+- **Payee fields beyond the name.** The spec's `SavePayee` (PATCH payee) also takes `hidden`, `categorization` and `default_category_id`, and the `Payee` response returns them. SwiftYNAB 5.1.0's `SavePayee` and `Payee` have only the name (and transfer and deleted flags), so `rename_payee` can't set them and `get_payee` can't show them.
 
 Every query parameter in the spec is supported by SwiftYNAB:
 - `since_date`, `until_date` and `type` on transaction lists

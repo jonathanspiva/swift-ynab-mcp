@@ -50,7 +50,7 @@ struct CreateCategoryArgs: Sendable {
     var name: String
     @Guide(description: "Category note")
     var note: String?
-    @Guide(description: "Target amount in currency units, more than 0. Creates a monthly 'needed for spending' target unless goal_frequency says otherwise.")
+    @Guide(description: "Target amount in currency units, more than 0. Creates a monthly 'needed for spending' target unless goal_frequency says otherwise. (0 isn't accepted, so a credit card payment category's 0 target must be set in the YNAB app.)")
     var goal_target: Double?
     @Guide(description: "Target date (YYYY-MM-DD): the date a yearly or monthly target is next due, or the deadline of a one-time target")
     var goal_target_date: String?
