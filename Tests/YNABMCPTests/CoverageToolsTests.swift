@@ -11,7 +11,7 @@ struct CoverageToolsTests {
         "get_payee", "list_payee_locations", "list_money_movements", "get_scheduled_transaction",
         "get_plan_settings", "get_plan_overview", "get_user",
     ]
-    static let writeNames = ["create_transactions", "import_transactions", "create_payee"]
+    static let writeNames = ["create_transactions", "import_transactions", "create_payee", "delete_payee"]
 
     func runtime() -> ToolRuntime {
         ToolRuntime(client: YNABClient(
@@ -60,7 +60,7 @@ struct CoverageToolsTests {
         for name in Self.writeNames {
             #expect(!served.contains(name), "\(name) served in read-only mode")
             #expect(try tool(name).annotations.readOnlyHint == false)
-            #expect(try tool(name).annotations.destructiveHint == false)
+            #expect(try tool(name).annotations.destructiveHint == (name == "delete_payee"))
         }
         #expect(try tool("import_transactions").annotations.openWorldHint == true)
     }
@@ -181,5 +181,63 @@ struct CoverageToolsTests {
         #expect(rows[0].from_category_name == "Groceries" && rows[0].to_category_name == "Dining")
         #expect(rows[0].amount == 12.34)
         #expect(rows[1].from_category_id == nil && rows[1].from_category_name == nil)
+    }
+
+    // MARK: - delete_payee (sent directly; not in SwiftYNAB 5.1.0)
+
+    @Test("The DELETE request has the path, query, method and auth header the API expects")
+    func deletePayeeRequest() throws {
+        let request = try YNABClient.deletePayeeRequest(
+            accessToken: "tok", planId: "last-used", payeeId: "p-1", replacementPayeeId: "p-2"
+        )
+        #expect(request.httpMethod == "DELETE")
+        #expect(request.url?.absoluteString == "https://api.ynab.com/v1/plans/last-used/payees/p-1?replacement_payee_id=p-2")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer tok")
+        let bare = try YNABClient.deletePayeeRequest(accessToken: "tok", planId: "plan", payeeId: "p-1", replacementPayeeId: nil)
+        #expect(bare.url?.query == nil)
+    }
+
+    @Test("IDs can't add path segments or query strings")
+    func deletePayeeEncoding() throws {
+        let request = try YNABClient.deletePayeeRequest(
+            accessToken: "tok", planId: "plan", payeeId: "../accounts?x=1", replacementPayeeId: nil
+        )
+        let url = try #require(request.url)
+        #expect(url.query == nil)
+        #expect(url.absoluteString.hasSuffix("/payees/..%2Faccounts%3Fx=1"))
+    }
+
+    @Test("A success body decodes to the payee; an API error keeps YNAB's id and detail")
+    func deletePayeeDecoding() throws {
+        let ok = Data(#"{"data":{"payee":{"id":"p-1","name":"Old Cafe","transfer_account_id":null,"deleted":true},"server_knowledge":5}}"#.utf8)
+        let payee = try YNABClient.decodeDeletePayee(data: ok, status: 200)
+        #expect(payee.id == "p-1" && payee.name == "Old Cafe" && payee.deleted)
+
+        let bad = Data(#"{"error":{"id":"400","name":"bad_request","detail":"Transfer payees cannot be deleted"}}"#.utf8)
+        #expect {
+            try YNABClient.decodeDeletePayee(data: bad, status: 400)
+        } throws: { error in
+            guard case SwiftYNABError.apiError(let detail) = error else { return false }
+            return detail.detail == "Transfer payees cannot be deleted"
+        }
+        #expect(throws: SwiftYNABError.self) {
+            try YNABClient.decodeDeletePayee(data: Data("<html>".utf8), status: 502)
+        }
+    }
+
+    @Test("delete_payee refuses to replace a payee with itself, before asking or calling YNAB")
+    func deletePayeeSelf() async throws {
+        let result = try await call("delete_payee", ["payee_id": "p1", "replacement_payee_id": "p1"])
+        #expect(result.isError && result.text.contains("must differ"))
+    }
+
+    @Test("delete_payee stops when the user declines")
+    func deletePayeeDeclined() async throws {
+        let runtime = ToolRuntime(
+            client: YNABClient(accessToken: "fake", rateLimiter: RateLimiter(maxRequests: 200, windowSeconds: 3600)),
+            confirm: { _ in .declined }
+        )
+        let result = try await ToolHandlers.handleCall(name: "delete_payee", arguments: ["payee_id": "p1"], runtime: runtime)
+        #expect(result.isError == true)
     }
 }
