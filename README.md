@@ -42,7 +42,7 @@ Every tool takes an optional `plan_id`. When it's omitted the server uses your l
 | `monthly_trends` | Month-by-month income, assigned, activity, Ready to Assign, and age of money, with averages |
 | `recurring_charges` | Charges and deposits that repeat on a schedule (subscriptions, loan payments, payroll), with cadence, typical amount, next expected date and monthly equivalent |
 
-### Write Tools (20)
+### Write Tools (21)
 
 | Tool | Description |
 |------|-------------|
@@ -54,6 +54,7 @@ Every tool takes an optional `plan_id`. When it's omitted the server uses your l
 | `delete_transaction` | Permanently delete a transaction (marked destructive) |
 | `rename_payee` | Rename a payee everywhere it is used (does not merge duplicates) |
 | `create_payee` | Create a payee with no transactions |
+| `delete_payee` | Delete a payee; with `replacement_payee_id`, YNAB moves everything it has to that payee first (a one-request merge) |
 | `merge_payees` | Move every transaction from one or more payees to another (`dry_run` to preview) |
 | `set_category_assigned` | Set a category's assigned amount for a month |
 | `move_category_assigned` | Move money between two categories for a month |
@@ -67,7 +68,7 @@ Every tool takes an optional `plan_id`. When it's omitted the server uses your l
 | `update_scheduled_transaction` | Change a scheduled transaction, keeping the fields you don't pass |
 | `delete_scheduled_transaction` | Stop a scheduled transaction (marked destructive) |
 
-YNAB doesn't allow editing the lines of a transaction that is already split. `update_transaction` can split an unsplit transaction, but to change an existing split, delete and recreate it. For the same reason, `merge_payees` leaves split lines on their old payee and lists them, and `update_scheduled_transaction` refuses scheduled splits. SwiftYNAB can't delete payees yet (the API added it), so merged-away payees stay in the list with no transactions. The API also can't hide, reorder or delete categories and groups.
+YNAB doesn't allow editing the lines of a transaction that is already split. `update_transaction` can split an unsplit transaction, but to change an existing split, delete and recreate it. For the same reason, `merge_payees` leaves split lines on their old payee and lists them, and `update_scheduled_transaction` refuses scheduled splits. `merge_payees` leaves the emptied payees in the list; `delete_payee` with `replacement_payee_id` merges and removes the old payee in one request. The API also can't hide, reorder or delete categories and groups.
 
 See [api-coverage.md](api-coverage.md) for which YNAB API endpoints each tool uses and what isn't covered yet.
 
@@ -168,7 +169,7 @@ This server includes write tools that modify your live YNAB data. **[Export your
 
 - Only tested with [Claude Code](https://docs.anthropic.com/en/docs/claude-code). It should work with any MCP client, but your mileage may vary.
 - Write tools modify your actual YNAB data. Use with care.
-- Destructive tools (`delete_transaction`, `delete_scheduled_transaction`, and `merge_payees` without `dry_run`) ask for confirmation through MCP elicitation when the client supports it. Claude Code does not show these prompts (checked 2026-12-17), so there they run without asking. Use `YNAB_READ_ONLY=1` if you want no write access, and review IDs before calling them.
+- Destructive tools (`delete_transaction`, `delete_scheduled_transaction`, `delete_payee`, and `merge_payees` without `dry_run`) ask for confirmation through MCP elicitation when the client supports it. Claude Code does not show these prompts (checked 2026-12-17), so there they run without asking. Use `YNAB_READ_ONLY=1` if you want no write access, and review IDs before calling them.
 - Amounts are in your plan's currency units (e.g. `-25.50`), not YNAB's native milliunits. Output uses YNAB's own currency formatting.
 - YNAB renamed "budgets" to "plans" in 2026; this server follows the new API naming.
 - IDs can be discovered with the read tools (`list_accounts`, `list_categories`, `list_payees`).

@@ -6,7 +6,7 @@ Every endpoint SwiftYNAB supports has a tool, except the month-scoped transactio
 
 **Status**
 - **Tool**: a tool uses it.
-- **Not in SwiftYNAB**: the API has it, SwiftYNAB doesn't.
+- **Tool** rows marked "sent directly" use an endpoint SwiftYNAB doesn't have yet, through a direct request.
 
 ## Endpoints
 
@@ -48,7 +48,7 @@ Every endpoint SwiftYNAB supports has a tool, except the month-scoped transactio
 | `POST /plans/{plan_id}/payees` | `payees.createPayee` | `create_payee` | Tool |
 | `GET /plans/{plan_id}/payees/{payee_id}` | `payees.payee` | `get_payee` | Tool |
 | `PATCH /plans/{plan_id}/payees/{payee_id}` | `payees.updatePayee` | `rename_payee` | Tool |
-| `DELETE /plans/{plan_id}/payees/{payee_id}` | none | | **Not in SwiftYNAB** |
+| `DELETE /plans/{plan_id}/payees/{payee_id}` | none (sent directly) | `delete_payee` | Tool |
 | `GET /plans/{plan_id}/payee_locations` | `payeeLocations.payeeLocations` | `list_payee_locations` | Tool |
 | `GET /plans/{plan_id}/payee_locations/{id}` | `payeeLocations.payeeLocation` | `list_payee_locations` with `payee_location_id` | Tool |
 | `GET /plans/{plan_id}/payees/{payee_id}/payee_locations` | `payeeLocations.locationsForPayee` | `list_payee_locations` with `payee_id` | Tool |
@@ -94,11 +94,11 @@ Every endpoint SwiftYNAB supports has a tool, except the month-scoped transactio
 ## In the API but not in SwiftYNAB
 
 - **Deleting a payee** (`DELETE /payees/{payee_id}`, with an optional `replacement_payee_id` query parameter).
-  - The API moves the payee's transactions, scheduled transactions, rename rules and locations to the replacement payee in one request. That is a real server-side merge.
-  - With it, `merge_payees` could cost one request instead of one per source payee plus two. It would also stop leaving empty payees behind, and it would move split lines, which `merge_payees` can't do today.
+  - SwiftYNAB 5.1.0 doesn't have it, so `delete_payee` sends this one request directly (`YNABClient.deletePayee`), using the same token, rate limiter and error messages.
+  - With a replacement payee, YNAB moves the payee's transactions, scheduled transactions, rename rules and locations to it first. That is a real server-side merge.
   - Without a replacement payee, the transactions are left with no payee.
   - Transfer, Starting Balance and balance adjustment payees can't be deleted.
-  - To add it: send a PR to SwiftYNAB (a `DeletePayeeRequest` plus `payees.deletePayee(planId:payeeId:replacementPayeeId:)`), or make a direct request through the server's existing `URLSession` until SwiftYNAB has it.
+  - When SwiftYNAB adds it, switch the client method over and drop the direct request.
 
 Every query parameter in the spec is supported by SwiftYNAB:
 - `since_date`, `until_date` and `type` on transaction lists

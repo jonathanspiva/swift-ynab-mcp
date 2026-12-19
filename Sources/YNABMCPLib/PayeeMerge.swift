@@ -71,7 +71,7 @@ extension ToolHandlers {
     static let mergePayees = ToolSpec(
         name: "merge_payees",
         title: "Merge payees",
-        description: "Move every transaction from one or more payees to another existing payee (by ID, so duplicate names can't cause a mismatch). Unlike rename_payee, this actually combines them. Split lines and scheduled transactions are not moved and are reported instead. The emptied payees stay in the payee list; the API can't delete payees. Run with dry_run=true first. Costs 1 request per source payee plus 2.",
+        description: "Move every transaction from one or more payees to another existing payee (by ID, so duplicate names can't cause a mismatch). Unlike rename_payee, this actually combines them. Split lines and scheduled transactions are not moved and are reported instead. The emptied payees stay in the payee list. To merge and remove the old payee in one request, use delete_payee with replacement_payee_id instead; use merge_payees when you want a dry_run preview of what moves. Run with dry_run=true first. Costs 1 request per source payee plus 2.",
         annotations: updateAnnotations,
         input: MergePayeesArgs.self,
         output: MergePayeesOut.self

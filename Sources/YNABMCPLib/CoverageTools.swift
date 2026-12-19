@@ -28,7 +28,7 @@ struct BatchTransactionArgs: Sendable {
     var flag_color: FlagColorInput?
     @Guide(description: "Split lines; amounts must add up to the transaction amount", .minimumCount(2))
     var subtransactions: [SplitLineArgs]?
-    @Guide(description: "Optional unique ID (36 characters or fewer) so the same row is never created twice. YNAB's own format is YNAB:<milliunits>:<YYYY-MM-DD>:<occurrence>, e.g. YNAB:-42500:2026-12-18:1. A repeat is skipped and listed in duplicate_import_ids.")
+    @Guide(description: "Optional unique ID (36 characters or fewer) so the same row is never created twice. YNAB's own format is YNAB:<milliunits>:<YYYY-MM-DD>:<occurrence>, e.g. YNAB:-42500:2026-12-18:1. A repeat is skipped and listed in duplicate_import_ids. IDs stay taken after the transaction is deleted, so to recreate a deleted row use a new ID (bump the occurrence).")
     var import_id: String?
 }
 
@@ -60,6 +60,24 @@ struct CreatePayeeArgs: Sendable {
     var plan_id: String?
     @Guide(description: "Payee name, 500 characters or fewer")
     var name: String
+}
+
+@Generable(description: "Delete a payee, optionally moving everything it has to another payee")
+struct DeletePayeeArgs: Sendable {
+    @Guide(description: planIdGuide)
+    var plan_id: String?
+    @Guide(description: "Payee to delete (see list_payees)")
+    var payee_id: String
+    @Guide(description: "Payee to move the deleted payee's transactions, scheduled transactions, rename rules and locations to. Not a transfer payee. Omit to leave its transactions with no payee.")
+    var replacement_payee_id: String?
+}
+
+@Generable(description: "The payee that was deleted")
+struct DeletedPayeeOut: Sendable {
+    var id: String
+    var name: String
+    @Guide(description: "Where its transactions went, if a replacement was given")
+    var replacement_payee_id: String?
 }
 
 @Generable(description: "List the places a payee's transactions were entered from the YNAB mobile app")
@@ -260,6 +278,7 @@ extension ToolHandlers {
         createTransactions,
         importTransactions,
         createPayee,
+        deletePayee,
     ]
 
     /// Validate one new transaction's fields (shared by create_transaction and create_transactions).
@@ -433,6 +452,36 @@ extension ToolHandlers {
         return ToolOutput(
             text: "# Payee Created\n\n- **Name**: \(payee.name)\n- **ID**: `\(payee.id)`",
             data: PayeeOut(id: payee.id, name: payee.name, is_transfer: false)
+        )
+    }
+
+    static let deletePayee = ToolSpec(
+        name: "delete_payee",
+        title: "Delete payee",
+        description: "Delete a payee. With replacement_payee_id, YNAB first moves its transactions, scheduled transactions, rename rules and locations to that payee, so this is a one-request merge that leaves no empty payee behind. Without one, its transactions are left with no payee. Transfer, Starting Balance and balance adjustment payees can't be deleted. Confirm with the user first; this can't be undone.",
+        annotations: deleteAnnotations,
+        input: DeletePayeeArgs.self,
+        output: DeletedPayeeOut.self
+    ) { args, runtime in
+        let client = runtime.client
+        let payeeId = try required(args.payee_id, "payee_id")
+        let replacement = args.replacement_payee_id.flatMap { $0.isEmpty ? nil : $0 }
+        if replacement == payeeId {
+            throw YNABMCPError.invalidParameter("replacement_payee_id", detail: "must differ from payee_id")
+        }
+        let question = replacement.map { "Delete payee \(payeeId) and move everything it has to payee \($0)?" }
+            ?? "Delete payee \(payeeId)? Its transactions will be left with no payee."
+        guard await runtime.confirm(question) != .declined else {
+            throw YNABMCPError.declinedByUser(action: "Deleting payee \(payeeId)")
+        }
+        let payee = try await client.deletePayee(
+            planId: planId(args.plan_id, client: client), payeeId: payeeId, replacementPayeeId: replacement
+        )
+        var lines = ["# Payee Deleted\n", "- **Name**: \(payee.name)", "- **ID**: `\(payee.id)`"]
+        if let replacement { lines.append("- **Moved to**: `\(replacement)`") }
+        return ToolOutput(
+            text: lines.joined(separator: "\n"),
+            data: DeletedPayeeOut(id: payee.id, name: payee.name, replacement_payee_id: replacement)
         )
     }
 
