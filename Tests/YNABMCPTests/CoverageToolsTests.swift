@@ -255,17 +255,45 @@ struct CoverageToolsTests {
 
     @Test("delete_payee refuses to replace a payee with itself, before asking or calling YNAB")
     func deletePayeeSelf() async throws {
-        let result = try await call("delete_payee", ["payee_id": "p1", "replacement_payee_id": "p1"])
+        let result = try await call("delete_payee", ["payee_id": .string(Self.p1), "replacement_payee_id": .string(Self.p1.lowercased())])
         #expect(result.isError && result.text.contains("must differ"))
     }
 
-    @Test("delete_payee looks the payee up before asking, so a bad ID never reaches the question")
+    actor AskLog {
+        var messages: [String] = []
+        func record(_ message: String) { messages.append(message) }
+    }
+
+    @Test("delete_payee asks only after the lookup: a failed lookup never reaches the question")
     func deletePayeeLookupFirst() async throws {
+        let log = AskLog()
         let runtime = ToolRuntime(
             client: YNABClient(accessToken: "fake", rateLimiter: RateLimiter(maxRequests: 200, windowSeconds: 3600)),
-            confirm: { _ in .declined }
+            confirm: { message in await log.record(message); return .confirmed }
         )
-        let result = try await ToolHandlers.handleCall(name: "delete_payee", arguments: ["payee_id": "p1"], runtime: runtime)
+        // A well-formed ID passes validation; the fake token makes the lookup fail.
+        let result = try await ToolHandlers.handleCall(name: "delete_payee", arguments: ["payee_id": .string(Self.p1)], runtime: runtime)
         #expect(result.isError == true)
+        #expect(await log.messages.isEmpty)
+    }
+
+    @Test("delete_payee rejects bad IDs and self-replacement in any letter case before any request",
+          arguments: [
+            ["payee_id": "p1"],
+            ["payee_id": .string(p1), "replacement_payee_id": "../x"],
+            ["payee_id": .string(p1.uppercased()), "replacement_payee_id": .string(p1)],
+          ] as [[String: Value]])
+    func deletePayeeValidation(args: [String: Value]) async throws {
+        let limiter = RateLimiter(maxRequests: 200, windowSeconds: 3600)
+        let runtime = ToolRuntime(client: YNABClient(accessToken: "fake", rateLimiter: limiter), confirm: { _ in .confirmed })
+        let result = try await ToolHandlers.handleCall(name: "delete_payee", arguments: args, runtime: runtime)
+        #expect(result.isError == true)
+        #expect(await limiter.remaining == 200)
+    }
+
+    @Test("merge_payees is destructive but not idempotent")
+    func mergeAnnotations() {
+        #expect(ToolHandlers.mergeAnnotations.destructiveHint == true)
+        #expect(ToolHandlers.mergeAnnotations.idempotentHint == false)
     }
 }
