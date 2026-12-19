@@ -4,7 +4,6 @@
 ## Later
 - [ ] Full plan export to a JSON file (a backup before big write sessions); `get_plan_overview` only returns counts
 - [ ] Send SwiftYNAB a PR for `DELETE /payees/{id}` (`replacement_payee_id`), then switch `YNABClient.deletePayee` off its direct request
-- [ ] Check live whether `delete_payee` with a replacement moves split lines; if so, `merge_payees` could become a preview plus `delete_payee`
 - [ ] Balance forecast: project account balances forward from scheduled transactions plus `recurring_charges` results (YNAB currently has no scheduled transactions, so detection has to feed it)
 - [ ] Delta sync / short-lived cache via `server_knowledge` to save rate-limit budget
 - [ ] MCP prompts (e.g. payee cleanup with the naming conventions) and resources (accounts, categories)
@@ -14,6 +13,7 @@
 - [ ] Bulk delete transactions (too destructive for an MCP tool)
 
 ## Done
+- [x] Live check of `create_payee` and `delete_payee` (2026-12-18): deleting with a replacement moved a plain transaction and a split line; deleting without one worked; a deleted payee then 404s; a bad ID gives the lookup hint. `merge_payees` rebuilt on it: split lines, scheduled transactions, rules and locations now move and the old payees are deleted (now marked destructive)
 - [x] `delete_payee` (direct request, since SwiftYNAB lacks it); `import_id` docs warn that deleted transactions keep their IDs (found in live check) (2026-12-18)
 - [x] Live check of `create_transactions` (2026-12-18): a payee row plus a transfer row, the repeat import_id skipped, a bad row rejected before sending, and a deleted transaction's import_id still blocks reuse. `import_transactions`: ran, nothing new
 - [x] Live check of the new read tools (2026-12-18): `get_user`, `get_plan_settings`, `get_payee`, `list_payee_locations` (filtered and all 41 with names), `list_money_movements` with `month` and `include_groups`, `get_plan_overview` (7,242 transactions, 3,555 payees). `get_scheduled_transaction` not run: the plan has no scheduled transactions

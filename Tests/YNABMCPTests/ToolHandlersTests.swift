@@ -57,7 +57,7 @@ struct ToolHandlersTests {
         "delete_scheduled_transaction",
     ]
 
-    static let destructiveToolNames: Set<String> = ["delete_transaction", "delete_scheduled_transaction", "delete_payee"]
+    static let destructiveToolNames: Set<String> = ["delete_transaction", "delete_scheduled_transaction", "delete_payee", "merge_payees"]
 
     func makeClient() -> YNABClient {
         YNABClient(accessToken: "fake-token", rateLimiter: RateLimiter(maxRequests: 200, windowSeconds: 3600))
