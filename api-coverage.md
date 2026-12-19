@@ -1,0 +1,118 @@
+# YNAB API coverage
+
+How each endpoint of the YNAB API maps to [SwiftYNAB](https://github.com/andrebocchini/swiftynab) and to this server's tools.
+
+Checked 2026-12-18 against YNAB API spec **v1.95.0** (`https://api.ynab.com/papi/open_api_spec.yaml`) and SwiftYNAB **5.1.0** (the latest release).
+
+**Status**
+- **Tool**: a tool uses it.
+- **Planned**: SwiftYNAB supports it, no tool yet.
+- **Not in SwiftYNAB**: the API has it, SwiftYNAB doesn't.
+
+## Endpoints
+
+### User and plans
+
+| Endpoint | SwiftYNAB | Tool | Status |
+|---|---|---|---|
+| `GET /user` | `user.user()` | | Planned (`get_user`) |
+| `GET /plans` | `plans.plans(includeAccounts:)` | `list_plans` | Tool |
+| `GET /plans/{plan_id}` | `plans.plan(planId:)` | | Planned (full plan export; large, so it will need a size guard) |
+| `GET /plans/{plan_id}/settings` | `plans.planSettings(planId:)` | | Planned (`get_plan_settings`: date and currency format) |
+
+### Accounts
+
+| Endpoint | SwiftYNAB | Tool | Status |
+|---|---|---|---|
+| `GET /plans/{plan_id}/accounts` | `accounts.accounts` | `list_accounts`, `get_plan_summary`, `reconcile_account` | Tool |
+| `POST /plans/{plan_id}/accounts` | `accounts.newPlanAccount` | `create_account` | Tool |
+| `GET /plans/{plan_id}/accounts/{account_id}` | `accounts.account` | `get_account`, `reconcile_account` | Tool |
+
+### Categories
+
+| Endpoint | SwiftYNAB | Tool | Status |
+|---|---|---|---|
+| `GET /plans/{plan_id}/categories` | `categories.categories` | `list_categories` | Tool |
+| `POST /plans/{plan_id}/categories` | `categories.createCategory` | `create_category` | Tool |
+| `GET /plans/{plan_id}/categories/{category_id}` | `categories.category(planId:categoryId:)` | `get_category` | Tool |
+| `PATCH /plans/{plan_id}/categories/{category_id}` | `categories.updateCategory(planId:categoryId:category:)` | `update_category` | Tool |
+| `GET /plans/{plan_id}/months/{month}/categories/{category_id}` | `categories.category(planId:month:categoryId:)` | `get_category` with `month` | Tool |
+| `PATCH /plans/{plan_id}/months/{month}/categories/{category_id}` | `categories.updateCategory(planId:month:categoryId:budgeted:)` | `set_category_assigned`, `move_category_assigned` | Tool |
+| `POST /plans/{plan_id}/category_groups` | `categories.createCategoryGroup` | `create_category_group` | Tool |
+| `PATCH /plans/{plan_id}/category_groups/{category_group_id}` | `categories.updateCategoryGroup` | `update_category_group` | Tool |
+
+### Payees
+
+| Endpoint | SwiftYNAB | Tool | Status |
+|---|---|---|---|
+| `GET /plans/{plan_id}/payees` | `payees.payees` | `list_payees`, `merge_payees` | Tool |
+| `POST /plans/{plan_id}/payees` | `payees.createPayee` | | Planned (`create_payee`) |
+| `GET /plans/{plan_id}/payees/{payee_id}` | `payees.payee` | | Planned (`get_payee`) |
+| `PATCH /plans/{plan_id}/payees/{payee_id}` | `payees.updatePayee` | `rename_payee` | Tool |
+| `DELETE /plans/{plan_id}/payees/{payee_id}` | none | | **Not in SwiftYNAB** |
+| `GET /plans/{plan_id}/payee_locations` | `payeeLocations.payeeLocations` | | Planned (`list_payee_locations`) |
+| `GET /plans/{plan_id}/payee_locations/{id}` | `payeeLocations.payeeLocation` | | Planned (folded into `list_payee_locations`) |
+| `GET /plans/{plan_id}/payees/{payee_id}/payee_locations` | `payeeLocations.locationsForPayee` | | Planned (`list_payee_locations` with `payee_id`) |
+
+### Months and money movements
+
+| Endpoint | SwiftYNAB | Tool | Status |
+|---|---|---|---|
+| `GET /plans/{plan_id}/months` | `months.months` | `monthly_trends` | Tool |
+| `GET /plans/{plan_id}/months/{month}` | `months.month` | `get_month_summary`, `get_plan_summary`, `move_category_assigned` | Tool |
+| `GET /plans/{plan_id}/money_movements` | `moneyMovements.moneyMovements(planId:)` | | Planned (`list_money_movements`) |
+| `GET /plans/{plan_id}/months/{month}/money_movements` | `moneyMovements.moneyMovements(planId:month:)` | | Planned (`list_money_movements` with `month`) |
+| `GET /plans/{plan_id}/money_movement_groups` | `moneyMovements.moneyMovementGroups(planId:)` | | Planned (`list_money_movements` grouped) |
+| `GET /plans/{plan_id}/months/{month}/money_movement_groups` | `moneyMovements.moneyMovementGroups(planId:month:)` | | Planned |
+
+### Transactions
+
+| Endpoint | SwiftYNAB | Tool | Status |
+|---|---|---|---|
+| `GET /plans/{plan_id}/transactions` | `transactions.transactions(planId:query:)` | `list_transactions`, `spending_report`, `recurring_charges` | Tool |
+| `POST /plans/{plan_id}/transactions` (one) | `transactions.createTransaction` | `create_transaction` | Tool |
+| `POST /plans/{plan_id}/transactions` (many) | `transactions.createTransactions` | | Planned (`create_transactions`) |
+| `PATCH /plans/{plan_id}/transactions` | `transactions.updateTransactions` | `bulk_update_transactions`, `merge_payees`, `reconcile_account` | Tool |
+| `POST /plans/{plan_id}/transactions/import` | `transactions.importTransactions` | | Planned (`import_transactions`) |
+| `GET /plans/{plan_id}/transactions/{id}` | `transactions.transaction` | `get_transaction` | Tool |
+| `PUT /plans/{plan_id}/transactions/{id}` | `transactions.updateTransaction` | `update_transaction` | Tool |
+| `DELETE /plans/{plan_id}/transactions/{id}` | `transactions.deleteTransaction` | `delete_transaction` | Tool |
+| `GET /plans/{plan_id}/accounts/{account_id}/transactions` | `transactions.transactions(planId:accountId:query:)` | `list_transactions` with `account_id` | Tool |
+| `GET /plans/{plan_id}/categories/{category_id}/transactions` | `transactions.transactions(planId:categoryId:query:)` | `get_transactions_by_category` | Tool |
+| `GET /plans/{plan_id}/payees/{payee_id}/transactions` | `transactions.transactions(planId:payeeId:query:)` | `get_transactions_by_payee` | Tool |
+| `GET /plans/{plan_id}/months/{month}/transactions` | `transactions.transactions(planId:month:query:)` | | Not planned: `list_transactions` with a date range does the same |
+
+### Scheduled transactions
+
+| Endpoint | SwiftYNAB | Tool | Status |
+|---|---|---|---|
+| `GET /plans/{plan_id}/scheduled_transactions` | `scheduledTransactions.scheduledTransactions` | `list_scheduled_transactions` | Tool |
+| `POST /plans/{plan_id}/scheduled_transactions` | `scheduledTransactions.createScheduledTransaction` | `create_scheduled_transaction` | Tool |
+| `GET /plans/{plan_id}/scheduled_transactions/{id}` | `scheduledTransactions.scheduledTransaction` | `update_scheduled_transaction` (reads it first) | Planned (`get_scheduled_transaction`) |
+| `PUT /plans/{plan_id}/scheduled_transactions/{id}` | `scheduledTransactions.updateScheduledTransaction` | `update_scheduled_transaction` | Tool |
+| `DELETE /plans/{plan_id}/scheduled_transactions/{id}` | `scheduledTransactions.deleteScheduledTransaction` | `delete_scheduled_transaction` | Tool |
+
+## In the API but not in SwiftYNAB
+
+- **Deleting a payee** (`DELETE /payees/{payee_id}`, with an optional `replacement_payee_id` query parameter).
+  - The API moves the payee's transactions, scheduled transactions, rename rules and locations to the replacement payee in one request. That is a real server-side merge.
+  - With it, `merge_payees` could cost one request instead of one per source payee plus two. It would also stop leaving empty payees behind, and it would move split lines, which `merge_payees` can't do today.
+  - Without a replacement payee, the transactions are left with no payee.
+  - Transfer, Starting Balance and balance adjustment payees can't be deleted.
+  - To add it: send a PR to SwiftYNAB (a `DeletePayeeRequest` plus `payees.deletePayee(planId:payeeId:replacementPayeeId:)`), or make a direct request through the server's existing `URLSession` until SwiftYNAB has it.
+
+Every query parameter in the spec is supported by SwiftYNAB:
+- `since_date`, `until_date` and `type` on transaction lists
+- `include_accounts` on plans
+- `last_knowledge_of_server` on the delta-capable lists
+
+This server doesn't use `last_knowledge_of_server` yet; delta sync is a TODO.
+
+## Not possible through the API
+
+The YNAB app can do these, but the API can't. The tools say so, so the model can point you to the app.
+
+- Hide, unhide, reorder or delete a category or category group.
+- Edit the lines of a transaction that is already split. You have to delete it and recreate it.
+- Change or remove an account, or link it to a bank.
+- Create a plan.
