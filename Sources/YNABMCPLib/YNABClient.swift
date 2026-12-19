@@ -28,6 +28,21 @@ public actor YNABClient {
         return try await ynab.plans.plans(includeAccounts: false)
     }
 
+    public func getPlan(planId: String) async throws -> PlanDetail {
+        try await checkRate()
+        return try await ynab.plans.plan(planId: planId, lastKnowledgeOfServer: nil).plan
+    }
+
+    public func getPlanSettings(planId: String) async throws -> PlanSettings {
+        try await checkRate()
+        return try await ynab.plans.planSettings(planId: planId)
+    }
+
+    public func getUser() async throws -> User {
+        try await checkRate()
+        return try await ynab.users.user()
+    }
+
     // MARK: - Accounts
 
     public func listAccounts(planId: String) async throws -> [Account] {
@@ -186,6 +201,21 @@ public actor YNABClient {
         ).transaction
     }
 
+    public func createTransactions(
+        planId: String,
+        transactions: [NewTransaction]
+    ) async throws -> (created: [TransactionDetail], duplicateImportIds: [String]) {
+        try await checkRate()
+        let response = try await ynab.transactions.createTransactions(planId: planId, transactions: transactions)
+        return (response.transactions ?? [], response.duplicateImportIds ?? [])
+    }
+
+    /// Ask YNAB to import new transactions from linked accounts. Returns the new transaction IDs.
+    public func importTransactions(planId: String) async throws -> [String] {
+        try await checkRate()
+        return try await ynab.transactions.importTransactions(planId: planId)
+    }
+
     public func updateTransactions(
         planId: String,
         transactions: [SaveTransactionWithIdOrImportId]
@@ -253,5 +283,48 @@ public actor YNABClient {
         return try await ynab.payees.updatePayee(
             planId: planId, payeeId: payeeId, payee: SavePayee(name: name)
         ).payee
+    }
+
+    public func getPayee(planId: String, payeeId: String) async throws -> Payee {
+        try await checkRate()
+        return try await ynab.payees.payee(planId: planId, payeeId: payeeId)
+    }
+
+    public func createPayee(planId: String, name: String) async throws -> Payee {
+        try await checkRate()
+        return try await ynab.payees.createPayee(planId: planId, payee: SavePayee(name: name)).payee
+    }
+
+    // MARK: - Payee locations
+
+    public func payeeLocations(planId: String, payeeId: String?) async throws -> [PayeeLocation] {
+        try await checkRate()
+        if let payeeId {
+            return try await ynab.payeeLocations.locationsForPayee(planId: planId, payeeId: payeeId)
+        }
+        return try await ynab.payeeLocations.payeeLocations(planId: planId)
+    }
+
+    public func payeeLocation(planId: String, locationId: String) async throws -> PayeeLocation {
+        try await checkRate()
+        return try await ynab.payeeLocations.payeeLocation(planId: planId, payeeLocationId: locationId)
+    }
+
+    // MARK: - Money movements
+
+    public func moneyMovements(planId: String, month: String?) async throws -> [MoneyMovement] {
+        try await checkRate()
+        if let month {
+            return try await ynab.moneyMovements.moneyMovements(planId: planId, month: month).moneyMovements
+        }
+        return try await ynab.moneyMovements.moneyMovements(planId: planId).moneyMovements
+    }
+
+    public func moneyMovementGroups(planId: String, month: String?) async throws -> [MoneyMovementGroup] {
+        try await checkRate()
+        if let month {
+            return try await ynab.moneyMovements.moneyMovementGroups(planId: planId, month: month).moneyMovementGroups
+        }
+        return try await ynab.moneyMovements.moneyMovementGroups(planId: planId).moneyMovementGroups
     }
 }
