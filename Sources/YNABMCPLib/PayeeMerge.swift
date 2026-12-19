@@ -91,11 +91,6 @@ extension ToolHandlers {
         let toId = try required(args.to_payee_id, "to_payee_id")
         let dryRun = args.dry_run ?? false
         try validateMergeIds(from: fromIds, to: toId)
-        if !dryRun {
-            guard await runtime.confirm("Merge \(fromIds.count) payee(s) into payee \(toId)? Their transactions move and the old payees are deleted.") != .declined else {
-                throw YNABMCPError.declinedByUser(action: "Merging payees")
-            }
-        }
 
         let payees = Dictionary(
             try await client.listPayees(planId: planId).filter { !$0.deleted }.map { ($0.id, $0) },
@@ -104,7 +99,10 @@ extension ToolHandlers {
         guard let target = payees[toId] else {
             throw YNABMCPError.invalidParameter("to_payee_id", detail: "payee `\(toId)` was not found (see list_payees)")
         }
-        for id in [toId] + fromIds {
+        if target.transferAccountId != nil {
+            throw YNABMCPError.invalidParameter("to_payee_id", detail: "'\(target.name)' is a transfer payee and can't be a merge target")
+        }
+        for id in fromIds {
             guard let payee = payees[id] else {
                 throw YNABMCPError.invalidParameter("from_payee_ids", detail: "payee `\(id)` was not found (see list_payees)")
             }
@@ -115,10 +113,10 @@ extension ToolHandlers {
 
         let scheduled = try await client.listScheduledTransactions(planId: planId).filter { !$0.deleted }
         var sources: [MergeSourceOut] = []
-        var affected: [HybridTransaction] = []
+        var affectedBySource: [String: [HybridTransaction]] = [:]
         for id in fromIds {
             let plan = PayeeMergePlan(try await client.transactionsByPayee(planId: planId, payeeId: id, query: TransactionQuery()))
-            affected += plan.movable + plan.splitLines
+            affectedBySource[id] = plan.movable + plan.splitLines
             sources.append(MergeSourceOut(
                 payee_id: id,
                 payee_name: payees[id]?.name ?? id,
@@ -132,7 +130,17 @@ extension ToolHandlers {
 
         var merged: [String] = []
         if !dryRun {
+            // Ask only now, so the question names the payees and says what moves.
+            guard await runtime.confirm(mergeQuestion(sources, targetName: target.name)) != .declined else {
+                throw YNABMCPError.declinedByUser(action: "Merging payees")
+            }
+            // Never start a merge that the rate limit would stop halfway.
+            let remaining = await client.remainingRequests()
+            guard remaining >= sources.count else {
+                throw YNABMCPError.rateLimited(remaining: remaining)
+            }
             for index in sources.indices {
+                try Task.checkCancellation()
                 do {
                     _ = try await client.deletePayee(planId: planId, payeeId: sources[index].payee_id, replacementPayeeId: toId)
                     sources[index].merged = true
@@ -146,22 +154,44 @@ extension ToolHandlers {
             }
         }
 
+        // In a real run, report only what actually moved.
+        let reported = dryRun ? fromIds : merged
+        let affected = reported.flatMap { affectedBySource[$0] ?? [] }
+        let counted = sources.filter { dryRun || $0.merged == true }
         let data = MergePayeesOut(
             dry_run: dryRun,
             target_payee_id: toId,
             target_payee_name: target.name,
             sources: sources,
-            transaction_count: sources.reduce(0) { $0 + $1.transaction_count },
-            split_line_count: sources.reduce(0) { $0 + $1.split_line_count },
-            scheduled_count: sources.reduce(0) { $0 + $1.scheduled_count },
+            transaction_count: counted.reduce(0) { $0 + $1.transaction_count },
+            split_line_count: counted.reduce(0) { $0 + $1.split_line_count },
+            scheduled_count: counted.reduce(0) { $0 + $1.scheduled_count },
             merged_payee_ids: merged,
             transaction_ids: affected.filter { $0.parentTransactionId == nil }.map(\.id)
         )
+        if !dryRun && merged.isEmpty {
+            throw YNABMCPError.unexpectedResponse(
+                "No payees were merged. " + sources.map { "\($0.payee_name): \($0.error ?? "unknown error")" }.joined(separator: "; ")
+            )
+        }
         return ToolOutput(text: mergeSummary(data, affected: affected), data: data)
     }
 
+    /// The confirmation question: names and what moves, not bare IDs.
+    static func mergeQuestion(_ sources: [MergeSourceOut], targetName: String) -> String {
+        let names = sources.map { "'\($0.payee_name)'" }.joined(separator: ", ")
+        let transactions = sources.reduce(0) { $0 + $1.transaction_count }
+        let splits = sources.reduce(0) { $0 + $1.split_line_count }
+        let scheduled = sources.reduce(0) { $0 + $1.scheduled_count }
+        return "Merge \(names) into '\(targetName)'? This moves \(transactions) transaction(s), \(splits) split line(s) and \(scheduled) scheduled transaction(s), then deletes \(sources.count == 1 ? "that payee" : "those \(sources.count) payees"). It can't be undone."
+    }
+
     static func mergeSummary(_ data: MergePayeesOut, affected: [HybridTransaction]) -> String {
-        var lines = [data.dry_run ? "# Merge Preview into \(data.target_payee_name)\n" : "# Merged into \(data.target_payee_name)\n"]
+        let failed = data.sources.filter { $0.merged == false }.count
+        let heading = data.dry_run ? "# Merge Preview into \(data.target_payee_name)\n"
+            : failed > 0 ? "# Partly Merged into \(data.target_payee_name) (\(failed) failed)\n"
+            : "# Merged into \(data.target_payee_name)\n"
+        var lines = [heading]
         for source in data.sources {
             var line = "- **\(source.payee_name)**: \(source.transaction_count) transaction\(source.transaction_count == 1 ? "" : "s")"
             if source.split_line_count > 0 { line += ", \(source.split_line_count) split line\(source.split_line_count == 1 ? "" : "s")" }

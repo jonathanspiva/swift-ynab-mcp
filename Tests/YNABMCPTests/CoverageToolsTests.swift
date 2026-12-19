@@ -129,6 +129,13 @@ struct CoverageToolsTests {
         #expect(throws: YNABMCPError.self) {
             try ToolHandlers.pendingTransactions([Self.row(importId: "dup"), Self.row(importId: "dup")])
         }
+        // YNAB scopes import_id to one account, so the same ID on two accounts is allowed.
+        #expect(throws: Never.self) {
+            try ToolHandlers.pendingTransactions([
+                Self.row(account: "checking", importId: "YNAB:-42500:2026-12-18:1"),
+                Self.row(account: "card", importId: "YNAB:-42500:2026-12-18:1"),
+            ])
+        }
     }
 
     @Test("An empty batch is rejected before calling YNAB")
@@ -185,44 +192,65 @@ struct CoverageToolsTests {
 
     // MARK: - delete_payee (sent directly; not in SwiftYNAB 5.1.0)
 
+    static let p1 = "11111111-1111-4111-8111-111111111111"
+    static let p2 = "22222222-2222-4222-8222-222222222222"
+
     @Test("The DELETE request has the path, query, method and auth header the API expects")
     func deletePayeeRequest() throws {
         let request = try YNABClient.deletePayeeRequest(
-            accessToken: "tok", planId: "last-used", payeeId: "p-1", replacementPayeeId: "p-2"
+            accessToken: "tok", planId: "last-used", payeeId: Self.p1, replacementPayeeId: Self.p2
         )
         #expect(request.httpMethod == "DELETE")
-        #expect(request.url?.absoluteString == "https://api.ynab.com/v1/plans/last-used/payees/p-1?replacement_payee_id=p-2")
+        #expect(request.url?.absoluteString == "https://api.ynab.com/v1/plans/last-used/payees/\(Self.p1)?replacement_payee_id=\(Self.p2)")
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer tok")
-        let bare = try YNABClient.deletePayeeRequest(accessToken: "tok", planId: "plan", payeeId: "p-1", replacementPayeeId: nil)
+        let bare = try YNABClient.deletePayeeRequest(accessToken: "tok", planId: "default", payeeId: Self.p1, replacementPayeeId: nil)
         #expect(bare.url?.query == nil)
+        let byUUID = try YNABClient.deletePayeeRequest(accessToken: "tok", planId: Self.p2, payeeId: Self.p1, replacementPayeeId: nil)
+        #expect(byUUID.url?.path == "/v1/plans/\(Self.p2)/payees/\(Self.p1)")
     }
 
-    @Test("IDs can't add path segments or query strings")
-    func deletePayeeEncoding() throws {
-        let request = try YNABClient.deletePayeeRequest(
-            accessToken: "tok", planId: "plan", payeeId: "../accounts?x=1", replacementPayeeId: nil
-        )
-        let url = try #require(request.url)
-        #expect(url.query == nil)
-        #expect(url.absoluteString.hasSuffix("/payees/..%2Faccounts%3Fx=1"))
+    @Test("IDs that aren't UUIDs (or a plan alias) are rejected, so they can't change the path or query",
+          arguments: ["..", ".", "../accounts?x=1", "p-1", "", "\(p1)/x"])
+    func deletePayeeRejectsBadIds(bad: String) {
+        #expect(throws: YNABMCPError.self) {
+            try YNABClient.deletePayeeRequest(accessToken: "tok", planId: "last-used", payeeId: bad, replacementPayeeId: nil)
+        }
+        #expect(throws: YNABMCPError.self) {
+            try YNABClient.deletePayeeRequest(accessToken: "tok", planId: "last-used", payeeId: Self.p1, replacementPayeeId: bad)
+        }
+        #expect(throws: YNABMCPError.self) {
+            try YNABClient.deletePayeeRequest(accessToken: "tok", planId: bad, payeeId: Self.p1, replacementPayeeId: nil)
+        }
     }
 
-    @Test("A success body decodes to the payee; an API error keeps YNAB's id and detail")
+    @Test("Direct requests refuse redirects")
+    func noRedirects() async {
+        let url = URL(string: "https://api.ynab.com/v1/x")!
+        let response = HTTPURLResponse(url: url, statusCode: 302, httpVersion: nil, headerFields: nil)!
+        let next = URLRequest(url: URL(string: "https://example.com/")!)
+        let task = URLSession.shared.dataTask(with: url)
+        let result = await NoRedirects().urlSession(.shared, task: task, willPerformHTTPRedirection: response, newRequest: next)
+        #expect(result == nil)
+    }
+
+    @Test("A success body decodes to the payee; an API error keeps YNAB's id and detail; an unreadable 2xx still counts as deleted")
     func deletePayeeDecoding() throws {
         let ok = Data(#"{"data":{"payee":{"id":"p-1","name":"Old Cafe","transfer_account_id":null,"deleted":true},"server_knowledge":5}}"#.utf8)
-        let payee = try YNABClient.decodeDeletePayee(data: ok, status: 200)
+        let payee = try YNABClient.decodeDeletePayee(data: ok, status: 200, payeeId: "p-1")
         #expect(payee.id == "p-1" && payee.name == "Old Cafe" && payee.deleted)
 
         let bad = Data(#"{"error":{"id":"400","name":"bad_request","detail":"Transfer payees cannot be deleted"}}"#.utf8)
         #expect {
-            try YNABClient.decodeDeletePayee(data: bad, status: 400)
+            try YNABClient.decodeDeletePayee(data: bad, status: 400, payeeId: "p-1")
         } throws: { error in
             guard case SwiftYNABError.apiError(let detail) = error else { return false }
             return detail.detail == "Transfer payees cannot be deleted"
         }
         #expect(throws: SwiftYNABError.self) {
-            try YNABClient.decodeDeletePayee(data: Data("<html>".utf8), status: 502)
+            try YNABClient.decodeDeletePayee(data: Data("<html>".utf8), status: 502, payeeId: "p-1")
         }
+        let odd = try YNABClient.decodeDeletePayee(data: Data("{}".utf8), status: 200, payeeId: "p-9")
+        #expect(odd.id == "p-9" && odd.deleted)
     }
 
     @Test("delete_payee refuses to replace a payee with itself, before asking or calling YNAB")
@@ -231,8 +259,8 @@ struct CoverageToolsTests {
         #expect(result.isError && result.text.contains("must differ"))
     }
 
-    @Test("delete_payee stops when the user declines")
-    func deletePayeeDeclined() async throws {
+    @Test("delete_payee looks the payee up before asking, so a bad ID never reaches the question")
+    func deletePayeeLookupFirst() async throws {
         let runtime = ToolRuntime(
             client: YNABClient(accessToken: "fake", rateLimiter: RateLimiter(maxRequests: 200, windowSeconds: 3600)),
             confirm: { _ in .declined }
