@@ -458,7 +458,7 @@ extension ToolHandlers {
     static let deletePayee = ToolSpec(
         name: "delete_payee",
         title: "Delete payee",
-        description: "Delete a payee. With replacement_payee_id, YNAB first moves its transactions, scheduled transactions, rename rules and locations to that payee, so this is a one-request merge that leaves no empty payee behind. Without one, its transactions are left with no payee. Transfer, Starting Balance and balance adjustment payees can't be deleted. Confirm with the user first; this can't be undone.",
+        description: "Delete a payee. With replacement_payee_id, YNAB first moves its transactions (split lines too), scheduled transactions, rename rules and locations to that payee, so this is a one-request merge that leaves no empty payee behind. To merge several payees with a dry_run preview, use merge_payees. Without one, its transactions are left with no payee. Transfer, Starting Balance and balance adjustment payees can't be deleted. Confirm with the user first; this can't be undone.",
         annotations: deleteAnnotations,
         input: DeletePayeeArgs.self,
         output: DeletedPayeeOut.self

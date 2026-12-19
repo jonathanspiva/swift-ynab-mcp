@@ -44,11 +44,11 @@ Every endpoint SwiftYNAB supports has a tool, except the month-scoped transactio
 
 | Endpoint | SwiftYNAB | Tool | Status |
 |---|---|---|---|
-| `GET /plans/{plan_id}/payees` | `payees.payees` | `list_payees`, `merge_payees` | Tool |
+| `GET /plans/{plan_id}/payees` | `payees.payees` | `list_payees`, `merge_payees` (validation) | Tool |
 | `POST /plans/{plan_id}/payees` | `payees.createPayee` | `create_payee` | Tool |
 | `GET /plans/{plan_id}/payees/{payee_id}` | `payees.payee` | `get_payee` | Tool |
 | `PATCH /plans/{plan_id}/payees/{payee_id}` | `payees.updatePayee` | `rename_payee` | Tool |
-| `DELETE /plans/{plan_id}/payees/{payee_id}` | none (sent directly) | `delete_payee` | Tool |
+| `DELETE /plans/{plan_id}/payees/{payee_id}` | none (sent directly) | `delete_payee`, `merge_payees` | Tool |
 | `GET /plans/{plan_id}/payee_locations` | `payeeLocations.payeeLocations` | `list_payee_locations` | Tool |
 | `GET /plans/{plan_id}/payee_locations/{id}` | `payeeLocations.payeeLocation` | `list_payee_locations` with `payee_location_id` | Tool |
 | `GET /plans/{plan_id}/payees/{payee_id}/payee_locations` | `payeeLocations.locationsForPayee` | `list_payee_locations` with `payee_id` | Tool |
@@ -71,7 +71,7 @@ Every endpoint SwiftYNAB supports has a tool, except the month-scoped transactio
 | `GET /plans/{plan_id}/transactions` | `transactions.transactions(planId:query:)` | `list_transactions`, `spending_report`, `recurring_charges` | Tool |
 | `POST /plans/{plan_id}/transactions` (one) | `transactions.createTransaction` | `create_transaction` | Tool |
 | `POST /plans/{plan_id}/transactions` (many) | `transactions.createTransactions` | `create_transactions` | Tool |
-| `PATCH /plans/{plan_id}/transactions` | `transactions.updateTransactions` | `bulk_update_transactions`, `merge_payees`, `reconcile_account` | Tool |
+| `PATCH /plans/{plan_id}/transactions` | `transactions.updateTransactions` | `bulk_update_transactions`, `reconcile_account` | Tool |
 | `POST /plans/{plan_id}/transactions/import` | `transactions.importTransactions` | `import_transactions` | Tool |
 | `GET /plans/{plan_id}/transactions/{id}` | `transactions.transaction` | `get_transaction` | Tool |
 | `PUT /plans/{plan_id}/transactions/{id}` | `transactions.updateTransaction` | `update_transaction` | Tool |
