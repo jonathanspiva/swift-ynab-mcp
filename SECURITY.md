@@ -2,7 +2,7 @@
 
 ## Reporting a Vulnerability
 
-If you discover a security vulnerability in this project, please report it privately by emailing **jonathan.spiva@74bit.com**.
+If you discover a security vulnerability in this project, please report it privately through GitHub: on the repository's **Security** tab, choose **Report a vulnerability** ([direct link](https://github.com/jonathanspiva/swift-ynab-mcp/security/advisories/new)).
 
 Please do not open a public issue for security vulnerabilities.
 

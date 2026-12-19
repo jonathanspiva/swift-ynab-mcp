@@ -92,11 +92,11 @@ struct RecurringTests {
     @Test("Three purchases two months apart are not enough by default, but four are, and a minimum of 3 allows them")
     func everyTwoMonthsNeedsFour() {
         let three = [
-            Self.line("2026-08-01", -24_202, payee: "Trilivy", category: "Groceries"),
-            Self.line("2026-10-01", -24_202, payee: "Trilivy", category: "Groceries"),
-            Self.line("2026-12-01", -24_202, payee: "Trilivy", category: "Groceries"),
+            Self.line("2026-08-01", -24_202, payee: "Meal Kit Co", category: "Groceries"),
+            Self.line("2026-10-01", -24_202, payee: "Meal Kit Co", category: "Groceries"),
+            Self.line("2026-12-01", -24_202, payee: "Meal Kit Co", category: "Groceries"),
         ]
-        let four = [Self.line("2026-06-01", -24_202, payee: "Trilivy", category: "Groceries")] + three
+        let four = [Self.line("2026-06-01", -24_202, payee: "Meal Kit Co", category: "Groceries")] + three
         let today = Self.today("2026-12-17")
         #expect(Recurring.detect(three, today: today).isEmpty)
         #expect(Recurring.detect(three, today: today, minOccurrences: 3).count == 1)

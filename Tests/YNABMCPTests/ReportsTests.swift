@@ -63,7 +63,7 @@ struct ReportsTests {
         let lines = Reports.lines(from: [
             Self.txn(amount: -10_000),
             Self.txn(amount: -20_000, deleted: true),
-            Self.txn(amount: -30_000, account: "vanguard"),
+            Self.txn(amount: -30_000, account: "brokerage"),
             Self.txn(amount: -40_000, categoryId: nil, category: nil, transferAccountId: "savings"),
             // A categorized transfer (to a tracking account) is real spending.
             Self.txn(amount: -50_000, categoryId: "cat-hsa", category: "Medical", transferAccountId: "hsa"),
@@ -74,15 +74,15 @@ struct ReportsTests {
     @Test("Splits become one line per part, inheriting the parent payee")
     func linesSplits() {
         let parent = Self.txn(
-            amount: -2_700_000, payee: "Jovana", categoryId: nil, category: nil,
+            amount: -2_700_000, payee: "Landlord", categoryId: nil, category: nil,
             subtransactions: [
-                Self.sub(amount: -2_400_000, transferAccountId: "grom"),
+                Self.sub(amount: -2_400_000, transferAccountId: "loan"),
                 Self.sub(amount: -300_000, categoryId: "cat-cash", category: "Cash"),
                 Self.sub(amount: -1, categoryId: "x", category: "Gone", deleted: true),
             ]
         )
         let lines = Reports.lines(from: [parent], onBudgetAccountIds: ["checking"])
-        #expect(lines == [ReportLine(date: "2026-11-03", amount: -300_000, categoryId: "cat-cash", categoryName: "Cash", payeeName: "Jovana")])
+        #expect(lines == [ReportLine(date: "2026-11-03", amount: -300_000, categoryId: "cat-cash", categoryName: "Cash", payeeName: "Landlord")])
     }
 
     @Test("Uncategorized non-transfers are labelled Uncategorized")
@@ -96,7 +96,7 @@ struct ReportsTests {
     static let sample: [ReportLine] = [
         ReportLine(date: "2026-10-05", amount: -100_000, categoryId: "g", categoryName: "Groceries", payeeName: "Safeway"),
         ReportLine(date: "2026-10-20", amount: 20_000, categoryId: "g", categoryName: "Groceries", payeeName: "Safeway"),
-        ReportLine(date: "2026-11-02", amount: -50_000, categoryId: "d", categoryName: "Dining", payeeName: "Ridge Cafe"),
+        ReportLine(date: "2026-11-02", amount: -50_000, categoryId: "d", categoryName: "Dining", payeeName: "Corner Cafe"),
         ReportLine(date: "2026-11-03", amount: -200_000, categoryId: "r", categoryName: "Rent", payeeName: "Landlord"),
         ReportLine(date: "2026-11-01", amount: 5_000_000, categoryId: "i", categoryName: "Inflow: Ready to Assign", payeeName: "Employer"),
     ]
@@ -121,7 +121,7 @@ struct ReportsTests {
 
     @Test("Groups by payee and by category group")
     func spendingByPayeeAndGroup() {
-        #expect(Reports.spending(Self.sample, groupBy: .payee).rows.map(\.key) == ["Landlord", "Safeway", "Ridge Cafe"])
+        #expect(Reports.spending(Self.sample, groupBy: .payee).rows.map(\.key) == ["Landlord", "Safeway", "Corner Cafe"])
         let byGroup = Reports.spending(
             Self.sample,
             groupBy: .categoryGroup,
@@ -167,11 +167,11 @@ struct ReportsTests {
     func splitLineLabel() {
         #expect(Formatters.splitLineLabel(Self.sub(amount: -1, categoryId: "c", category: "Cash")) == "Cash")
         #expect(Formatters.splitLineLabel(Self.sub(
-            amount: -1, category: "Uncategorized", payee: "Transfer : Columbia Savings", transferAccountId: "s"
-        )) == "Transfer : Columbia Savings")
+            amount: -1, category: "Uncategorized", payee: "Transfer : Savings", transferAccountId: "s"
+        )) == "Transfer : Savings")
         #expect(Formatters.splitLineLabel(Self.sub(
-            amount: -1, categoryId: "b", category: "Motorcycle - Bikes", payee: "Transfer : Honda Grom (Blue)", transferAccountId: "g"
-        )) == "Transfer : Honda Grom (Blue), Motorcycle - Bikes")
+            amount: -1, categoryId: "b", category: "Vehicles", payee: "Transfer : Vehicle Loan", transferAccountId: "g"
+        )) == "Transfer : Vehicle Loan, Vehicles")
     }
 
     @Test("roundToCents rounds milliunits to whole cents")

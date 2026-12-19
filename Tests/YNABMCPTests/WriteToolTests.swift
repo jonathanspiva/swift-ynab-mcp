@@ -235,11 +235,11 @@ struct WriteToolTests {
     @Test("Split lines convert amounts to milliunits and keep fields")
     func splitLineConversion() throws {
         let lines = try ToolHandlers.splitLines(from: [
-            SplitLineArgs(amount: -2400, category_id: nil, payee_name: nil, memo: nil, transfer_account_id: "acct-grom"),
+            SplitLineArgs(amount: -2400, category_id: nil, payee_name: nil, memo: nil, transfer_account_id: "acct-loan"),
             SplitLineArgs(amount: -300, category_id: "cash", payee_name: nil, memo: "kept", transfer_account_id: nil),
         ])
         #expect(lines == [
-            SplitLineInput(amount: -2_400_000, transferAccountId: "acct-grom"),
+            SplitLineInput(amount: -2_400_000, transferAccountId: "acct-loan"),
             SplitLineInput(amount: -300_000, categoryId: "cash", memo: "kept"),
         ])
         #expect(try ToolHandlers.splitLines(from: nil) == nil)
@@ -280,14 +280,14 @@ struct WriteToolTests {
             flag_color: .red,
             cleared: .cleared,
             updates: [
-                BulkUpdateItem(transaction_id: "b", payee_name: "Fred Meyer", memo: "Puyallup, WA"),
+                BulkUpdateItem(transaction_id: "b", payee_name: "Corner Market", memo: "Springfield, IL"),
                 BulkUpdateItem(transaction_id: "c", payee_name: "Starbucks", date: "2026-11-01"),
             ]
         ))
         #expect(saves.map(\.id) == ["a", "b", "c"])
         #expect(saves[0].memo == "shared" && saves[0].payeeName == nil && saves[0].approved == true)
         #expect(saves[0].flagColor == .red && saves[0].cleared == .cleared)
-        #expect(saves[1].payeeName == "Fred Meyer" && saves[1].memo == "Puyallup, WA")
+        #expect(saves[1].payeeName == "Corner Market" && saves[1].memo == "Springfield, IL")
         #expect(saves[2].payeeName == "Starbucks" && saves[2].date == "2026-11-01" && saves[2].memo == "shared")
     }
 

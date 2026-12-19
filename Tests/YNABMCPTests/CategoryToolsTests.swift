@@ -170,9 +170,9 @@ struct CategoryToolsTests {
     @Test("create_category builds a NewCategory with a target in milliunits")
     func newCategoryBody() throws {
         let category = try ToolHandlers.newCategory(from: CreateCategoryArgs(
-            category_group_id: "g1", name: "Podcasts & News", note: "", goal_target: 25, goal_frequency: .monthly
+            category_group_id: "g1", name: "Books & Magazines", note: "", goal_target: 25, goal_frequency: .monthly
         ))
-        #expect(category.name == "Podcasts & News")
+        #expect(category.name == "Books & Magazines")
         #expect(category.categoryGroupId == "g1")
         #expect(category.note == nil)
         #expect(category.goalTarget == 25_000)

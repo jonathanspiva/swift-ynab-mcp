@@ -38,7 +38,7 @@ struct PayeeAndScheduledTests {
 
     @Test("importedPayee shows the raw bank string only when it adds information")
     func importedPayee() {
-        #expect(Formatters.importedPayee("AplPay FRED MEYER PUYALLUP WA", payee: "Fred Meyer") == "AplPay FRED MEYER PUYALLUP WA")
+        #expect(Formatters.importedPayee("AplPay CORNER MARKET SPRINGFIELD IL", payee: "Corner Market") == "AplPay CORNER MARKET SPRINGFIELD IL")
         #expect(Formatters.importedPayee("Starbucks", payee: "Starbucks") == "")
         #expect(Formatters.importedPayee(nil, payee: "Starbucks") == "")
         #expect(Formatters.importedPayee("", payee: nil) == "")
@@ -46,7 +46,7 @@ struct PayeeAndScheduledTests {
 
     @Test("Transaction tables include the Imported Payee column")
     func tableColumn() {
-        let txn = ReportsTests.txn(amount: -1, payee: "Fred Meyer")
+        let txn = ReportsTests.txn(amount: -1, payee: "Corner Market")
         let table = Formatters.formatTransactionDetailTable([txn], title: "")
         #expect(table.contains("| Memo | Imported Payee |"))
     }
@@ -100,9 +100,9 @@ struct PayeeAndScheduledTests {
     static func scheduled(subtransactions: [ScheduledSubTransaction] = []) -> ScheduledTransactionDetail {
         ScheduledTransactionDetail(
             id: "s", dateFirst: "2026-01-29", dateNext: "2026-11-29", frequency: .monthly,
-            amount: -50_680, amountFormatted: nil, amountCurrency: nil, memo: "Life premium",
+            amount: -50_680, amountFormatted: nil, amountCurrency: nil, memo: "Policy premium",
             flagColor: .blue, flagName: nil, accountId: "checking", accountName: "Checking",
-            payeeId: "amfam", payeeName: "American Family", categoryId: "insurance",
+            payeeId: "acme", payeeName: "Acme Insurance", categoryId: "insurance",
             categoryName: "Insurance", transferAccountId: nil, deleted: false,
             subtransactions: subtransactions
         )
@@ -112,15 +112,15 @@ struct PayeeAndScheduledTests {
     func scheduledKeepsFields() {
         let save = ScheduledChanges(amount: -55_000).applied(to: Self.scheduled())
         #expect(save == SaveScheduledTransaction(
-            accountId: "checking", date: "2026-11-29", amount: -55_000, payeeId: "amfam", payeeName: nil,
-            categoryId: "insurance", memo: "Life premium", flagColor: .blue, frequency: .monthly
+            accountId: "checking", date: "2026-11-29", amount: -55_000, payeeId: "acme", payeeName: nil,
+            categoryId: "insurance", memo: "Policy premium", flagColor: .blue, frequency: .monthly
         ))
     }
 
     @Test("A new scheduled payee replaces the old payee ID")
     func scheduledNewPayee() {
-        let byName = ScheduledChanges(payeeName: "AmFam Life").applied(to: Self.scheduled())
-        #expect(byName.payeeId == nil && byName.payeeName == "AmFam Life")
+        let byName = ScheduledChanges(payeeName: "Acme Life").applied(to: Self.scheduled())
+        #expect(byName.payeeId == nil && byName.payeeName == "Acme Life")
         let transfer = ScheduledChanges(payeeId: "transfer-payee").applied(to: Self.scheduled())
         #expect(transfer.payeeId == "transfer-payee" && transfer.payeeName == nil)
     }
