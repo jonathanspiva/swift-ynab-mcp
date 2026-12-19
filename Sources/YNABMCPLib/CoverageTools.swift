@@ -297,7 +297,7 @@ extension ToolHandlers {
         importId: String? = nil
     ) throws -> PendingTransaction {
         guard amount.isFinite, abs(amount) < 1e12 else {
-            throw YNABMCPError.invalidParameter("amount", detail: "must be a finite number")
+            throw YNABMCPError.invalidParameter("amount", detail: "must be a finite amount under 1,000,000,000,000")
         }
         let milliunits = Formatters.milliunits(from: amount)
         let transfer = try transferAccount(transferAccountId, payeeName: payeeName)
@@ -328,6 +328,7 @@ extension ToolHandlers {
         guard !rows.isEmpty else {
             throw YNABMCPError.invalidParameter("transactions", detail: "must contain at least one transaction")
         }
+        // YNAB scopes import_id uniqueness to one account, so the same ID on two accounts is fine.
         var seenImportIds = Set<String>()
         return try rows.enumerated().map { index, row in
             let pending: PendingTransaction
@@ -344,9 +345,9 @@ extension ToolHandlers {
             } catch let YNABMCPError.missingParameter(key) {
                 throw YNABMCPError.missingParameter("transactions[\(index)].\(key)")
             }
-            if let id = pending.importId, !seenImportIds.insert(id).inserted {
+            if let id = pending.importId, !seenImportIds.insert("\(pending.accountId)\u{1F}\(id)").inserted {
                 throw YNABMCPError.invalidParameter(
-                    "transactions[\(index)].import_id", detail: "'\(id)' is used more than once in this call"
+                    "transactions[\(index)].import_id", detail: "'\(id)' is used more than once for the same account in this call"
                 )
             }
             return pending
@@ -469,16 +470,18 @@ extension ToolHandlers {
         if replacement == payeeId {
             throw YNABMCPError.invalidParameter("replacement_payee_id", detail: "must differ from payee_id")
         }
-        let question = replacement.map { "Delete payee \(payeeId) and move everything it has to payee \($0)?" }
-            ?? "Delete payee \(payeeId)? Its transactions will be left with no payee."
+        let planId = planId(args.plan_id, client: client)
+        // Look the payees up first, so a bad ID fails before asking and the question names them.
+        let source = try await client.getPayee(planId: planId, payeeId: payeeId)
+        let target = try await replacement.asyncMap { try await client.getPayee(planId: planId, payeeId: $0) }
+        let question = target.map { "Delete payee '\(source.name)' and move all of its transactions, split lines and scheduled transactions to '\($0.name)'?" }
+            ?? "Delete payee '\(source.name)'? Its transactions will be left with no payee."
         guard await runtime.confirm(question) != .declined else {
-            throw YNABMCPError.declinedByUser(action: "Deleting payee \(payeeId)")
+            throw YNABMCPError.declinedByUser(action: "Deleting payee '\(source.name)'")
         }
-        let payee = try await client.deletePayee(
-            planId: planId(args.plan_id, client: client), payeeId: payeeId, replacementPayeeId: replacement
-        )
+        let payee = try await client.deletePayee(planId: planId, payeeId: payeeId, replacementPayeeId: replacement)
         var lines = ["# Payee Deleted\n", "- **Name**: \(payee.name)", "- **ID**: `\(payee.id)`"]
-        if let replacement { lines.append("- **Moved to**: `\(replacement)`") }
+        if let target { lines.append("- **Moved to**: \(target.name) `\(target.id)`") }
         return ToolOutput(
             text: lines.joined(separator: "\n"),
             data: DeletedPayeeOut(id: payee.id, name: payee.name, replacement_payee_id: replacement)
@@ -675,7 +678,8 @@ extension ToolHandlers {
 
     /// Counts of the records that are not deleted.
     static func planOverview(_ plan: PlanDetail) -> PlanOverviewOut {
-        PlanOverviewOut(
+        let internalGroups = Set((plan.categoryGroups ?? []).filter(\.internal).map(\.id))
+        return PlanOverviewOut(
             id: plan.id,
             name: plan.name,
             last_modified_on: plan.lastModifiedOn,
@@ -683,7 +687,7 @@ extension ToolHandlers {
             last_month: plan.lastMonth,
             accounts: (plan.accounts ?? []).filter { !$0.deleted }.count,
             category_groups: (plan.categoryGroups ?? []).filter { !$0.deleted && !$0.internal }.count,
-            categories: (plan.categories ?? []).filter { !$0.deleted }.count,
+            categories: (plan.categories ?? []).filter { !$0.deleted && !internalGroups.contains($0.categoryGroupId) }.count,
             payees: (plan.payees ?? []).filter { !$0.deleted }.count,
             payee_locations: (plan.payeeLocations ?? []).filter { !$0.deleted }.count,
             months: (plan.months ?? []).filter { !$0.deleted }.count,
@@ -703,5 +707,13 @@ extension ToolHandlers {
     ) { _, runtime in
         let user = try await runtime.client.getUser()
         return ToolOutput(text: "# YNAB User\n\n- **ID**: `\(user.id)`", data: UserOut(id: user.id))
+    }
+}
+
+extension Optional {
+    /// `map` for an async transform.
+    func asyncMap<T>(_ transform: (Wrapped) async throws -> T) async rethrows -> T? {
+        guard let value = self else { return nil }
+        return try await transform(value)
     }
 }
