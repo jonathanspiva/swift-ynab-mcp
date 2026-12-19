@@ -1,7 +1,10 @@
 ## Now
+- [ ] Live check of the category tools after a restart: `get_category` (with and without `month`), `update_category` note and target on a test category, `create_category_group` plus `update_category_group`
+- [ ] Rest of SwiftYNAB coverage (see api-coverage.md): `create_transactions` (batch), `import_transactions`, `list_money_movements`, `create_payee`, `get_payee`, `list_payee_locations`, `get_scheduled_transaction`, `get_plan_settings`, `get_user`, full plan export
 - [ ] Confirm the delete/merge confirmation prompt actually appeared in Claude Code (2026-12-17 live check: delete_transaction ran without a visible failure; unclear whether a prompt was shown)
 
 ## Later
+- [ ] Payee delete with `replacement_payee_id` (API v1.95, not in SwiftYNAB 5.1.0): PR to SwiftYNAB, then rebuild `merge_payees` on it (one request, no empty payees left, split lines move too)
 - [ ] Balance forecast: project account balances forward from scheduled transactions plus `recurring_charges` results (YNAB currently has no scheduled transactions, so detection has to feed it)
 - [ ] Delta sync / short-lived cache via `server_knowledge` to save rate-limit budget
 - [ ] MCP prompts (e.g. payee cleanup with the naming conventions) and resources (accounts, categories)
@@ -11,6 +14,7 @@
 - [ ] Bulk delete transactions (too destructive for an MCP tool)
 
 ## Done
+- [x] Category tools: `get_category`, `create_category_group`, `update_category_group`, `create_category`, `update_category` (goal rules checked against API spec v1.95.0); api-coverage.md maps every endpoint (2026-12-18)
 - [x] `recurring_charges` tool: detects regular charges and deposits from history (cadence, typical amount, next expected, monthly equivalent) (2026-12-17)
 - [x] Clearing a flag (`flag_color: "none"`) works on update, bulk update and create: a request interceptor rewrites SwiftYNAB's `"flag_color" : ""` to null, which YNAB accepts. HTTP error messages now include YNAB's response body (2026-12-17)
 - [x] Raised the manifest floor to Swift 6.4 / macOS 27; CI runs on the xcode-27 runner only (2026-12-17)

@@ -3,7 +3,7 @@ import MCP
 
 public enum ServerInfo {
     public static let name = "ynab-mcp"
-    public static let version = "4.1.0"
+    public static let version = "4.2.0"
     public static let title = "YNAB"
     public static let summary = "Read and manage a YNAB (You Need A Budget) budget: accounts, categories, transactions, payees, scheduled transactions and spending reports."
 
@@ -18,6 +18,7 @@ public enum ServerInfo {
         - Look up IDs with list_accounts, list_categories, and list_payees before writing.
         - YNAB allows 200 API requests per hour. Prefer one bulk_update_transactions call over many update_transaction calls (its `updates` list gives each transaction its own changes), and use date ranges and filters instead of paging through history.
         - To combine duplicate payees use merge_payees; rename_payee does not merge.
+        - To reorganize categories use create_category_group, create_category and update_category, then move transactions with bulk_update_transactions.
         - For spending questions use spending_report or monthly_trends rather than summing list_transactions output yourself.
         """
         if readOnly {

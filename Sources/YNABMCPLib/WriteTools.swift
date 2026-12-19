@@ -40,7 +40,7 @@ extension ToolHandlers {
         moveCategoryAssigned,
         createAccount,
         reconcileAccount,
-    ] + scheduledSpecs
+    ] + scheduledSpecs + categorySpecs
 
     static let deleteTransaction = ToolSpec(
         name: "delete_transaction",

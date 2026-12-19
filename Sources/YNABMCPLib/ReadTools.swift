@@ -24,6 +24,7 @@ extension ToolHandlers {
         listAccounts,
         getAccount,
         listCategories,
+        getCategory,
         getPlanSummary,
         getMonthSummary,
         listTransactions,
