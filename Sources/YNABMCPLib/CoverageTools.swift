@@ -459,7 +459,7 @@ extension ToolHandlers {
     static let deletePayee = ToolSpec(
         name: "delete_payee",
         title: "Delete payee",
-        description: "Delete a payee. With replacement_payee_id, YNAB first moves its transactions (split lines too), scheduled transactions, rename rules and locations to that payee, so this is a one-request merge that leaves no empty payee behind. To merge several payees with a dry_run preview, use merge_payees. Without one, its transactions are left with no payee. Transfer, Starting Balance and balance adjustment payees can't be deleted. Confirm with the user first; this can't be undone.",
+        description: "Delete a payee. With replacement_payee_id, YNAB first moves its transactions (split lines too), scheduled transactions, rename rules and locations to that payee, so this is a server-side merge that leaves no empty payee behind. Costs 2 requests (3 with a replacement), since it looks the payees up before asking. To merge several payees with a dry_run preview, use merge_payees. Without one, its transactions are left with no payee. Transfer, Starting Balance and balance adjustment payees can't be deleted. Confirm with the user first; this can't be undone.",
         annotations: deleteAnnotations,
         input: DeletePayeeArgs.self,
         output: DeletedPayeeOut.self
@@ -467,13 +467,28 @@ extension ToolHandlers {
         let client = runtime.client
         let payeeId = try required(args.payee_id, "payee_id")
         let replacement = args.replacement_payee_id.flatMap { $0.isEmpty ? nil : $0 }
-        if replacement == payeeId {
-            throw YNABMCPError.invalidParameter("replacement_payee_id", detail: "must differ from payee_id")
+        // Check the IDs before any request, so a bad one never costs a lookup.
+        guard UUID(uuidString: payeeId) != nil else {
+            throw YNABMCPError.invalidParameter("payee_id", detail: "must be a payee UUID (see list_payees)")
+        }
+        if let replacement {
+            guard UUID(uuidString: replacement) != nil else {
+                throw YNABMCPError.invalidParameter("replacement_payee_id", detail: "must be a payee UUID (see list_payees)")
+            }
+            if replacement.lowercased() == payeeId.lowercased() {
+                throw YNABMCPError.invalidParameter("replacement_payee_id", detail: "must differ from payee_id")
+            }
         }
         let planId = planId(args.plan_id, client: client)
         // Look the payees up first, so a bad ID fails before asking and the question names them.
         let source = try await client.getPayee(planId: planId, payeeId: payeeId)
+        if source.transferAccountId != nil {
+            throw YNABMCPError.invalidParameter("payee_id", detail: "'\(source.name)' is a transfer payee and can't be deleted")
+        }
         let target = try await replacement.asyncMap { try await client.getPayee(planId: planId, payeeId: $0) }
+        if let target, target.transferAccountId != nil {
+            throw YNABMCPError.invalidParameter("replacement_payee_id", detail: "'\(target.name)' is a transfer payee and can't be a replacement")
+        }
         let question = target.map { "Delete payee '\(source.name)' and move all of its transactions, split lines and scheduled transactions to '\($0.name)'?" }
             ?? "Delete payee '\(source.name)'? Its transactions will be left with no payee."
         guard await runtime.confirm(question) != .declined else {

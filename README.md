@@ -12,7 +12,7 @@ Gives AI assistants like Claude read and write access to your YNAB plans, transa
 
 ## Tools
 
-Every tool takes an optional `plan_id`. When it's omitted the server uses your last-used plan (or `YNAB_PLAN_ID`, if set), so most conversations never need to look up an ID.
+Every tool except `get_user` takes an optional `plan_id`. When it's omitted the server uses your last-used plan (or `YNAB_PLAN_ID`, if set), so most conversations never need to look up an ID.
 
 ### Read Tools (23)
 
@@ -54,7 +54,7 @@ Every tool takes an optional `plan_id`. When it's omitted the server uses your l
 | `delete_transaction` | Permanently delete a transaction (marked destructive) |
 | `rename_payee` | Rename a payee everywhere it is used (does not merge duplicates) |
 | `create_payee` | Create a payee with no transactions |
-| `delete_payee` | Delete a payee; with `replacement_payee_id`, YNAB moves everything it has to that payee first (a one-request merge) |
+| `delete_payee` | Delete a payee; with `replacement_payee_id`, YNAB moves everything it has to that payee first (a server-side merge; 2 requests, 3 with a replacement) |
 | `merge_payees` | Merge one or more payees into another: transactions, split lines, scheduled transactions, rename rules and locations move, and the old payees are deleted (`dry_run` to preview) |
 | `set_category_assigned` | Set a category's assigned amount for a month |
 | `move_category_assigned` | Move money between two categories for a month |
