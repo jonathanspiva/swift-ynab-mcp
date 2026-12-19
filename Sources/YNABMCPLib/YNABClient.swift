@@ -18,6 +18,11 @@ public actor YNABClient {
         self.defaultPlanId = defaultPlanId
     }
 
+    /// Requests left in the current rate-limit window.
+    public func remainingRequests() async -> Int {
+        await rateLimiter.remaining
+    }
+
     private func checkRate() async throws {
         guard await rateLimiter.allowRequest() else {
             throw YNABMCPError.rateLimited(remaining: await rateLimiter.remaining)
@@ -335,18 +340,30 @@ public actor YNABClient {
 
     static let apiBase = "https://api.ynab.com/v1"
 
+    /// Plan IDs YNAB accepts: a UUID or one of its two aliases.
+    static func isValidPlanId(_ id: String) -> Bool {
+        id == "last-used" || id == "default" || UUID(uuidString: id) != nil
+    }
+
     /// `DELETE /plans/{plan_id}/payees/{payee_id}`, with an optional `replacement_payee_id` that YNAB
     /// moves the payee's transactions, scheduled transactions, rename rules and locations to.
+    /// IDs must be UUIDs (or a plan alias), so they can't add path segments, dot segments or query strings.
     static func deletePayeeRequest(
         accessToken: String,
         planId: String,
         payeeId: String,
         replacementPayeeId: String?
     ) throws -> URLRequest {
-        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#"))
-        guard let plan = planId.addingPercentEncoding(withAllowedCharacters: allowed),
-              let payee = payeeId.addingPercentEncoding(withAllowedCharacters: allowed),
-              var components = URLComponents(string: "\(apiBase)/plans/\(plan)/payees/\(payee)") else {
+        guard isValidPlanId(planId) else {
+            throw YNABMCPError.invalidParameter("plan_id", detail: "must be a plan UUID, 'last-used' or 'default'")
+        }
+        guard UUID(uuidString: payeeId) != nil else {
+            throw YNABMCPError.invalidParameter("payee_id", detail: "must be a payee UUID (see list_payees)")
+        }
+        if let replacementPayeeId, UUID(uuidString: replacementPayeeId) == nil {
+            throw YNABMCPError.invalidParameter("replacement_payee_id", detail: "must be a payee UUID (see list_payees)")
+        }
+        guard var components = URLComponents(string: "\(apiBase)/plans/\(planId)/payees/\(payeeId)") else {
             throw YNABMCPError.invalidParameter("payee_id", detail: "is not a valid ID")
         }
         if let replacementPayeeId {
@@ -363,7 +380,8 @@ public actor YNABClient {
     }
 
     /// Decode `{"data":{"payee":{...}}}`, or turn an error body into the same errors SwiftYNAB throws.
-    static func decodeDeletePayee(data: Data, status: Int) throws -> Payee {
+    /// A 2xx whose body can't be read still means the payee was deleted, so it is reported as deleted.
+    static func decodeDeletePayee(data: Data, status: Int, payeeId: String) throws -> Payee {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         guard (200..<300).contains(status) else {
@@ -381,20 +399,43 @@ public actor YNABClient {
             struct Body: Decodable { let payee: Payee }
             let data: Body
         }
-        do {
-            return try decoder.decode(Envelope.self, from: data).data.payee
-        } catch {
-            throw YNABMCPError.unexpectedResponse("could not read YNAB's reply to deleting the payee: \(error)")
+        if let payee = try? decoder.decode(Envelope.self, from: data).data.payee {
+            return payee
         }
+        return Payee(id: payeeId, name: "(deleted; YNAB's reply was unreadable)", transferAccountId: nil, deleted: true)
     }
+
+    /// Session for direct requests: no cache, no cookies, and no redirects, so the token is only
+    /// ever sent to api.ynab.com.
+    static let directSession: URLSession = URLSession(
+        configuration: .ephemeral, delegate: NoRedirects(), delegateQueue: nil
+    )
 
     public func deletePayee(planId: String, payeeId: String, replacementPayeeId: String?) async throws -> Payee {
         try await checkRate()
         let request = try Self.deletePayeeRequest(
             accessToken: accessToken, planId: planId, payeeId: payeeId, replacementPayeeId: replacementPayeeId
         )
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await Self.directSession.data(for: request)
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
+        }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        return try Self.decodeDeletePayee(data: data, status: status)
+        return try Self.decodeDeletePayee(data: data, status: status, payeeId: payeeId)
+    }
+}
+
+/// Refuses every redirect, so a direct request never carries the token to another URL.
+final class NoRedirects: NSObject, URLSessionTaskDelegate, Sendable {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest
+    ) async -> URLRequest? {
+        nil
     }
 }

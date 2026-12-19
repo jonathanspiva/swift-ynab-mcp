@@ -50,7 +50,7 @@ struct CreateCategoryArgs: Sendable {
     var name: String
     @Guide(description: "Category note")
     var note: String?
-    @Guide(description: "Target amount in currency units (0 or more). Creates a monthly 'needed for spending' target unless goal_frequency says otherwise.")
+    @Guide(description: "Target amount in currency units, more than 0. Creates a monthly 'needed for spending' target unless goal_frequency says otherwise.")
     var goal_target: Double?
     @Guide(description: "Target date (YYYY-MM-DD): the date a yearly or monthly target is next due, or the deadline of a one-time target")
     var goal_target_date: String?
@@ -72,7 +72,7 @@ struct UpdateCategoryArgs: Sendable {
     var note: String?
     @Guide(description: "Move the category to this group (see list_categories)")
     var category_group_id: String?
-    @Guide(description: "Target amount in currency units (0 or more). Creates a monthly target if the category has none.")
+    @Guide(description: "Target amount in currency units, more than 0. Creates a monthly target if the category has none. To remove a target use remove_goal_target (YNAB also treats 0 as removal).")
     var goal_target: Double?
     @Guide(description: "true removes the category's target. Can't be combined with other goal fields.")
     var remove_goal_target: Bool?
@@ -194,9 +194,16 @@ extension ToolHandlers {
         }
         if let target {
             guard target.isFinite, target >= 0, target < 1e12 else {
-                throw YNABMCPError.invalidParameter("goal_target", detail: "must be a number of 0 or more")
+                throw YNABMCPError.invalidParameter("goal_target", detail: "must be a finite number of 0 or more")
             }
-            fields.target = .set(Int64(Formatters.milliunits(from: target)))
+            let milliunits = Formatters.milliunits(from: target)
+            // YNAB treats 0 as "remove the target", so a 0 (or an amount that rounds to 0) never sets one.
+            guard milliunits > 0 else {
+                throw YNABMCPError.invalidParameter(
+                    "goal_target", detail: "must be more than 0; to remove a target use remove_goal_target"
+                )
+            }
+            fields.target = .set(Int64(milliunits))
         }
         if let targetDate, !targetDate.isEmpty {
             fields.targetDate = try requireDate(targetDate, "goal_target_date")

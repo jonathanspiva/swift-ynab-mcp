@@ -243,13 +243,14 @@ struct PayeeAndScheduledTests {
         #expect(preview.contains("2 transactions, 1 split line"))
         #expect(preview.contains("nothing was changed"))
 
-        let partial = ToolHandlers.mergeSummary(
+        let partialText = ToolHandlers.mergeSummary(
             out(dryRun: false, sources: [source("a", merged: true), source("b", merged: false, error: "HTTP 400")]),
             affected: []
         )
-        #expect(partial.contains("Name a**: 2 transactions, 1 split line (merged and deleted)"))
-        #expect(partial.contains("NOT merged: HTTP 400"))
-        #expect(partial.contains("1 payee(s) were not merged"))
+        #expect(partialText.contains("Partly Merged into Target (1 failed)"))
+        #expect(partialText.contains("Name a**: 2 transactions, 1 split line (merged and deleted)"))
+        #expect(partialText.contains("NOT merged: HTTP 400"))
+        #expect(partialText.contains("1 payee(s) were not merged"))
     }
 
     // MARK: - Confirmation
@@ -266,16 +267,31 @@ struct PayeeAndScheduledTests {
         #expect(await asked.messages.count == 1)
     }
 
-    @Test("Declined merge_payees (not a dry run) short-circuits before any API call")
-    func mergeDeclined() async throws {
+    @Test("merge_payees asks only after the lookup, so a failed lookup never reaches the question")
+    func mergeAsksAfterLookup() async throws {
         let asked = Asked()
         let runtime = makeRuntime { message in
             await asked.record(message)
             return .declined
         }
+        // The fake token makes the payee lookup fail.
         let text = try await errorText("merge_payees", ["from_payee_ids": .array(["a"]), "to_payee_id": "b"], runtime: runtime)
-        #expect(text?.contains("declined by the user") == true)
-        #expect(await asked.messages.count == 1)
+        #expect(text != nil)
+        #expect(await asked.messages.isEmpty)
+    }
+
+    @Test("The merge question names the payees and says what moves")
+    func mergeQuestion() {
+        let sources = [
+            MergeSourceOut(payee_id: "a", payee_name: "Cafe A", transaction_count: 3, split_line_count: 1,
+                           scheduled_count: 1, merged: nil, error: nil),
+            MergeSourceOut(payee_id: "b", payee_name: "Cafe B", transaction_count: 2, split_line_count: 0,
+                           scheduled_count: 0, merged: nil, error: nil),
+        ]
+        let question = ToolHandlers.mergeQuestion(sources, targetName: "Cafe")
+        #expect(question.contains("'Cafe A', 'Cafe B' into 'Cafe'"))
+        #expect(question.contains("5 transaction(s), 1 split line(s) and 1 scheduled"))
+        #expect(question.contains("those 2 payees"))
     }
 
     @Test("Invalid merge input fails before asking for confirmation")
