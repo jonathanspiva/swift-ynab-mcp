@@ -91,6 +91,18 @@ struct CategoryToolsTests {
         }
     }
 
+    @Test("A zero target (or one that rounds to zero) is refused: YNAB would treat it as removal")
+    func zeroTarget() {
+        for amount in [0, 0.0004] {
+            #expect(throws: YNABMCPError.self) {
+                try ToolHandlers.goalFields(target: amount, targetDate: nil, needsWholeAmount: nil, frequency: nil)
+            }
+            #expect(throws: YNABMCPError.self) {
+                try ToolHandlers.goalFields(target: amount, targetDate: nil, needsWholeAmount: nil, frequency: .weekly)
+            }
+        }
+    }
+
     @Test("A frequency needs a target")
     func frequencyNeedsTarget() {
         #expect(throws: YNABMCPError.self) {
