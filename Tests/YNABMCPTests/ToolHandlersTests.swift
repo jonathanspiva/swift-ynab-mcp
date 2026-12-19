@@ -13,6 +13,13 @@ struct ToolHandlersTests {
         "get_account",
         "list_categories",
         "get_category",
+        "get_payee",
+        "list_payee_locations",
+        "list_money_movements",
+        "get_scheduled_transaction",
+        "get_plan_settings",
+        "get_plan_overview",
+        "get_user",
         "get_plan_summary",
         "get_month_summary",
         "list_transactions",
@@ -39,6 +46,10 @@ struct ToolHandlersTests {
         "update_category_group",
         "create_category",
         "update_category",
+        "create_transactions",
+        "import_transactions",
+        "create_payee",
+        "delete_payee",
         "create_account",
         "reconcile_account",
         "create_scheduled_transaction",
@@ -46,7 +57,7 @@ struct ToolHandlersTests {
         "delete_scheduled_transaction",
     ]
 
-    static let destructiveToolNames: Set<String> = ["delete_transaction", "delete_scheduled_transaction"]
+    static let destructiveToolNames: Set<String> = ["delete_transaction", "delete_scheduled_transaction", "delete_payee", "merge_payees"]
 
     func makeClient() -> YNABClient {
         YNABClient(accessToken: "fake-token", rateLimiter: RateLimiter(maxRequests: 200, windowSeconds: 3600))
@@ -124,7 +135,7 @@ struct ToolHandlersTests {
 
     @Test("plan_id is optional on every tool")
     func planIdOptional() {
-        for tool in ToolHandlers.allTools where tool.name != "list_plans" {
+        for tool in ToolHandlers.allTools where !["list_plans", "get_user"].contains(tool.name) {
             let schema = tool.inputSchema.objectValue
             #expect(schema?["properties"]?.objectValue?["plan_id"] != nil, "'\(tool.name)' should accept plan_id")
             let required = schema?["required"]?.arrayValue?.compactMap(\.stringValue) ?? []

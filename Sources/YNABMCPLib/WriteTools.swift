@@ -40,7 +40,7 @@ extension ToolHandlers {
         moveCategoryAssigned,
         createAccount,
         reconcileAccount,
-    ] + scheduledSpecs + categorySpecs
+    ] + scheduledSpecs + categorySpecs + coverageWriteSpecs
 
     static let deleteTransaction = ToolSpec(
         name: "delete_transaction",
@@ -76,34 +76,16 @@ extension ToolHandlers {
     ) { args, runtime in
         let client = runtime.client
         let planId = planId(args.plan_id, client: client)
-        let amount = Formatters.milliunits(from: args.amount)
-        let transferAccountId = try transferAccount(args.transfer_account_id, payeeName: args.payee_name)
-        let splitLines = try splitLines(from: args.subtransactions)
-        if let splitLines {
-            try validateSplitTotal(splitLines, total: amount)
-        }
-        let accountId = try required(args.account_id, "account_id")
-        let date = try requireDate(args.date, "date")
+        let pending = try pendingTransaction(
+            accountId: args.account_id, date: args.date, amount: args.amount,
+            payeeName: args.payee_name, transferAccountId: args.transfer_account_id,
+            categoryId: args.category_id, memo: args.memo, cleared: args.cleared,
+            approved: args.approved, flagColor: args.flag_color, subtransactions: args.subtransactions
+        )
         let transferPayees = try await transferPayeeIds(
-            for: [transferAccountId].compactMap { $0 } + (splitLines ?? []).compactMap(\.transferAccountId),
-            planId: planId,
-            client: client
+            for: pending.transferAccountIds, planId: planId, client: client
         )
-
-        let transaction = NewTransaction(
-            accountId: accountId,
-            date: date,
-            amount: Int64(amount),
-            payeeId: transferAccountId.flatMap { transferPayees[$0] },
-            payeeName: args.payee_name,
-            categoryId: args.category_id,
-            memo: args.memo,
-            cleared: args.cleared?.ynab ?? .uncleared,
-            approved: args.approved ?? true,
-            flagColor: args.flag_color?.ynab,
-            subtransactions: splitLines.map { saveSubtransactions($0, transferPayees: transferPayees) },
-            importId: nil
-        )
+        let transaction = pending.build(transferPayees: transferPayees)
         let created = try await client.createTransaction(planId: planId, transaction: transaction)
         return ToolOutput(
             text: Formatters.formatTransactionDetail(created, heading: "Transaction Created"),

@@ -2,12 +2,11 @@
 
 How each endpoint of the YNAB API maps to [SwiftYNAB](https://github.com/andrebocchini/swiftynab) and to this server's tools.
 
-Checked 2026-12-18 against YNAB API spec **v1.95.0** (`https://api.ynab.com/papi/open_api_spec.yaml`) and SwiftYNAB **5.1.0** (the latest release).
+Every endpoint SwiftYNAB supports has a tool, except the month-scoped transaction list that `list_transactions` already covers. Checked 2026-12-18 against YNAB API spec **v1.95.0** (`https://api.ynab.com/papi/open_api_spec.yaml`) and SwiftYNAB **5.1.0** (the latest release).
 
 **Status**
 - **Tool**: a tool uses it.
-- **Planned**: SwiftYNAB supports it, no tool yet.
-- **Not in SwiftYNAB**: the API has it, SwiftYNAB doesn't.
+- **Tool** rows marked "sent directly" use an endpoint SwiftYNAB doesn't have yet, through a direct request.
 
 ## Endpoints
 
@@ -15,10 +14,10 @@ Checked 2026-12-18 against YNAB API spec **v1.95.0** (`https://api.ynab.com/papi
 
 | Endpoint | SwiftYNAB | Tool | Status |
 |---|---|---|---|
-| `GET /user` | `user.user()` | | Planned (`get_user`) |
+| `GET /user` | `user.user()` | `get_user` | Tool |
 | `GET /plans` | `plans.plans(includeAccounts:)` | `list_plans` | Tool |
-| `GET /plans/{plan_id}` | `plans.plan(planId:)` | | Planned (full plan export; large, so it will need a size guard) |
-| `GET /plans/{plan_id}/settings` | `plans.planSettings(planId:)` | | Planned (`get_plan_settings`: date and currency format) |
+| `GET /plans/{plan_id}` | `plans.plan(planId:)` | `get_plan_overview` (counts and date range only) | Tool |
+| `GET /plans/{plan_id}/settings` | `plans.planSettings(planId:)` | `get_plan_settings` | Tool |
 
 ### Accounts
 
@@ -45,14 +44,14 @@ Checked 2026-12-18 against YNAB API spec **v1.95.0** (`https://api.ynab.com/papi
 
 | Endpoint | SwiftYNAB | Tool | Status |
 |---|---|---|---|
-| `GET /plans/{plan_id}/payees` | `payees.payees` | `list_payees`, `merge_payees` | Tool |
-| `POST /plans/{plan_id}/payees` | `payees.createPayee` | | Planned (`create_payee`) |
-| `GET /plans/{plan_id}/payees/{payee_id}` | `payees.payee` | | Planned (`get_payee`) |
+| `GET /plans/{plan_id}/payees` | `payees.payees` | `list_payees`, `merge_payees` (validation) | Tool |
+| `POST /plans/{plan_id}/payees` | `payees.createPayee` | `create_payee` | Tool |
+| `GET /plans/{plan_id}/payees/{payee_id}` | `payees.payee` | `get_payee` | Tool |
 | `PATCH /plans/{plan_id}/payees/{payee_id}` | `payees.updatePayee` | `rename_payee` | Tool |
-| `DELETE /plans/{plan_id}/payees/{payee_id}` | none | | **Not in SwiftYNAB** |
-| `GET /plans/{plan_id}/payee_locations` | `payeeLocations.payeeLocations` | | Planned (`list_payee_locations`) |
-| `GET /plans/{plan_id}/payee_locations/{id}` | `payeeLocations.payeeLocation` | | Planned (folded into `list_payee_locations`) |
-| `GET /plans/{plan_id}/payees/{payee_id}/payee_locations` | `payeeLocations.locationsForPayee` | | Planned (`list_payee_locations` with `payee_id`) |
+| `DELETE /plans/{plan_id}/payees/{payee_id}` | none (sent directly) | `delete_payee`, `merge_payees` | Tool |
+| `GET /plans/{plan_id}/payee_locations` | `payeeLocations.payeeLocations` | `list_payee_locations` | Tool |
+| `GET /plans/{plan_id}/payee_locations/{id}` | `payeeLocations.payeeLocation` | `list_payee_locations` with `payee_location_id` | Tool |
+| `GET /plans/{plan_id}/payees/{payee_id}/payee_locations` | `payeeLocations.locationsForPayee` | `list_payee_locations` with `payee_id` | Tool |
 
 ### Months and money movements
 
@@ -60,10 +59,10 @@ Checked 2026-12-18 against YNAB API spec **v1.95.0** (`https://api.ynab.com/papi
 |---|---|---|---|
 | `GET /plans/{plan_id}/months` | `months.months` | `monthly_trends` | Tool |
 | `GET /plans/{plan_id}/months/{month}` | `months.month` | `get_month_summary`, `get_plan_summary`, `move_category_assigned` | Tool |
-| `GET /plans/{plan_id}/money_movements` | `moneyMovements.moneyMovements(planId:)` | | Planned (`list_money_movements`) |
-| `GET /plans/{plan_id}/months/{month}/money_movements` | `moneyMovements.moneyMovements(planId:month:)` | | Planned (`list_money_movements` with `month`) |
-| `GET /plans/{plan_id}/money_movement_groups` | `moneyMovements.moneyMovementGroups(planId:)` | | Planned (`list_money_movements` grouped) |
-| `GET /plans/{plan_id}/months/{month}/money_movement_groups` | `moneyMovements.moneyMovementGroups(planId:month:)` | | Planned |
+| `GET /plans/{plan_id}/money_movements` | `moneyMovements.moneyMovements(planId:)` | `list_money_movements` | Tool |
+| `GET /plans/{plan_id}/months/{month}/money_movements` | `moneyMovements.moneyMovements(planId:month:)` | `list_money_movements` with `month` | Tool |
+| `GET /plans/{plan_id}/money_movement_groups` | `moneyMovements.moneyMovementGroups(planId:)` | `list_money_movements` with `include_groups` | Tool |
+| `GET /plans/{plan_id}/months/{month}/money_movement_groups` | `moneyMovements.moneyMovementGroups(planId:month:)` | `list_money_movements` with `month` and `include_groups` | Tool |
 
 ### Transactions
 
@@ -71,9 +70,9 @@ Checked 2026-12-18 against YNAB API spec **v1.95.0** (`https://api.ynab.com/papi
 |---|---|---|---|
 | `GET /plans/{plan_id}/transactions` | `transactions.transactions(planId:query:)` | `list_transactions`, `spending_report`, `recurring_charges` | Tool |
 | `POST /plans/{plan_id}/transactions` (one) | `transactions.createTransaction` | `create_transaction` | Tool |
-| `POST /plans/{plan_id}/transactions` (many) | `transactions.createTransactions` | | Planned (`create_transactions`) |
-| `PATCH /plans/{plan_id}/transactions` | `transactions.updateTransactions` | `bulk_update_transactions`, `merge_payees`, `reconcile_account` | Tool |
-| `POST /plans/{plan_id}/transactions/import` | `transactions.importTransactions` | | Planned (`import_transactions`) |
+| `POST /plans/{plan_id}/transactions` (many) | `transactions.createTransactions` | `create_transactions` | Tool |
+| `PATCH /plans/{plan_id}/transactions` | `transactions.updateTransactions` | `bulk_update_transactions`, `reconcile_account` | Tool |
+| `POST /plans/{plan_id}/transactions/import` | `transactions.importTransactions` | `import_transactions` | Tool |
 | `GET /plans/{plan_id}/transactions/{id}` | `transactions.transaction` | `get_transaction` | Tool |
 | `PUT /plans/{plan_id}/transactions/{id}` | `transactions.updateTransaction` | `update_transaction` | Tool |
 | `DELETE /plans/{plan_id}/transactions/{id}` | `transactions.deleteTransaction` | `delete_transaction` | Tool |
@@ -88,18 +87,18 @@ Checked 2026-12-18 against YNAB API spec **v1.95.0** (`https://api.ynab.com/papi
 |---|---|---|---|
 | `GET /plans/{plan_id}/scheduled_transactions` | `scheduledTransactions.scheduledTransactions` | `list_scheduled_transactions` | Tool |
 | `POST /plans/{plan_id}/scheduled_transactions` | `scheduledTransactions.createScheduledTransaction` | `create_scheduled_transaction` | Tool |
-| `GET /plans/{plan_id}/scheduled_transactions/{id}` | `scheduledTransactions.scheduledTransaction` | `update_scheduled_transaction` (reads it first) | Planned (`get_scheduled_transaction`) |
+| `GET /plans/{plan_id}/scheduled_transactions/{id}` | `scheduledTransactions.scheduledTransaction` | `get_scheduled_transaction`, `update_scheduled_transaction` | Tool |
 | `PUT /plans/{plan_id}/scheduled_transactions/{id}` | `scheduledTransactions.updateScheduledTransaction` | `update_scheduled_transaction` | Tool |
 | `DELETE /plans/{plan_id}/scheduled_transactions/{id}` | `scheduledTransactions.deleteScheduledTransaction` | `delete_scheduled_transaction` | Tool |
 
 ## In the API but not in SwiftYNAB
 
 - **Deleting a payee** (`DELETE /payees/{payee_id}`, with an optional `replacement_payee_id` query parameter).
-  - The API moves the payee's transactions, scheduled transactions, rename rules and locations to the replacement payee in one request. That is a real server-side merge.
-  - With it, `merge_payees` could cost one request instead of one per source payee plus two. It would also stop leaving empty payees behind, and it would move split lines, which `merge_payees` can't do today.
+  - SwiftYNAB 5.1.0 doesn't have it, so `delete_payee` sends this one request directly (`YNABClient.deletePayee`), using the same token, rate limiter and error messages.
+  - With a replacement payee, YNAB moves the payee's transactions, scheduled transactions, rename rules and locations to it first. That is a real server-side merge.
   - Without a replacement payee, the transactions are left with no payee.
   - Transfer, Starting Balance and balance adjustment payees can't be deleted.
-  - To add it: send a PR to SwiftYNAB (a `DeletePayeeRequest` plus `payees.deletePayee(planId:payeeId:replacementPayeeId:)`), or make a direct request through the server's existing `URLSession` until SwiftYNAB has it.
+  - When SwiftYNAB adds it, switch the client method over and drop the direct request.
 
 Every query parameter in the spec is supported by SwiftYNAB:
 - `since_date`, `until_date` and `type` on transaction lists

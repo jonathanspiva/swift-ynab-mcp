@@ -85,6 +85,8 @@ final class FlagNullingProtocol: URLProtocol, @unchecked Sendable {
         let marked = (outgoing as NSURLRequest).mutableCopy() as! NSMutableURLRequest
         URLProtocol.setProperty(true, forKey: Self.handledKey, in: marked)
 
+        // Freeze it before the completion handler, which runs on another thread.
+        let sentFlagForLog = sentFlag
         forwarded = Self.forwarder.dataTask(with: marked as URLRequest) { [weak self] data, response, error in
             guard let self else { return }
             if let error {
@@ -93,7 +95,7 @@ final class FlagNullingProtocol: URLProtocol, @unchecked Sendable {
             }
             if let response {
                 if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
-                    FlagClearing.recordFailure(status: http.statusCode, body: data ?? Data(), sentFlag: sentFlag)
+                    FlagClearing.recordFailure(status: http.statusCode, body: data ?? Data(), sentFlag: sentFlagForLog)
                 }
                 self.client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             }
