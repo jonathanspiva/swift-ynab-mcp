@@ -13,6 +13,7 @@
 - [ ] Bulk delete transactions (too destructive for an MCP tool)
 
 ## Done
+- [x] Live check of the rebuilt `merge_payees` (2026-12-18): two sources into one target; the dry run counted 1 transaction, 2 split lines and 1 scheduled transaction correctly; the merge moved all of them and both sources then 404. Also the first live run of `get_scheduled_transaction`. Test data deleted
 - [x] Live check of `create_payee` and `delete_payee` (2026-12-18): deleting with a replacement moved a plain transaction and a split line; deleting without one worked; a deleted payee then 404s; a bad ID gives the lookup hint. `merge_payees` rebuilt on it: split lines, scheduled transactions, rules and locations now move and the old payees are deleted (now marked destructive)
 - [x] `delete_payee` (direct request, since SwiftYNAB lacks it); `import_id` docs warn that deleted transactions keep their IDs (found in live check) (2026-12-18)
 - [x] Live check of `create_transactions` (2026-12-18): a payee row plus a transfer row, the repeat import_id skipped, a bad row rejected before sending, and a deleted transaction's import_id still blocks reuse. `import_transactions`: ran, nothing new
