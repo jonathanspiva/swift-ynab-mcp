@@ -72,6 +72,45 @@ public actor YNABClient {
         )
     }
 
+    /// One category: the current month's amounts, or a given month's when `month` is set.
+    public func getCategory(planId: String, categoryId: String, month: String?) async throws -> SwiftYNAB.Category {
+        try await checkRate()
+        if let month {
+            return try await ynab.categories.category(planId: planId, month: month, categoryId: categoryId)
+        }
+        return try await ynab.categories.category(planId: planId, categoryId: categoryId)
+    }
+
+    public func createCategory(planId: String, category: NewCategory) async throws -> SwiftYNAB.Category {
+        try await checkRate()
+        return try await ynab.categories.createCategory(planId: planId, category: category).category
+    }
+
+    public func updateCategory(
+        planId: String,
+        categoryId: String,
+        category: SaveCategory
+    ) async throws -> SwiftYNAB.Category {
+        try await checkRate()
+        return try await ynab.categories.updateCategory(
+            planId: planId, categoryId: categoryId, category: category
+        ).category
+    }
+
+    public func createCategoryGroup(planId: String, name: String) async throws -> CategoryGroup {
+        try await checkRate()
+        return try await ynab.categories.createCategoryGroup(
+            planId: planId, categoryGroup: SaveCategoryGroup(name: name)
+        ).categoryGroup
+    }
+
+    public func updateCategoryGroup(planId: String, groupId: String, name: String) async throws -> CategoryGroup {
+        try await checkRate()
+        return try await ynab.categories.updateCategoryGroup(
+            planId: planId, categoryGroupId: groupId, categoryGroup: SaveCategoryGroup(name: name)
+        ).categoryGroup
+    }
+
     // MARK: - Months
 
     public func getMonth(planId: String, month: String) async throws -> MonthDetail {

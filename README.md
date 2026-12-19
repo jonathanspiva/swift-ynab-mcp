@@ -14,7 +14,7 @@ Gives AI assistants like Claude read and write access to your YNAB plans, transa
 
 Every tool takes an optional `plan_id`. When it's omitted the server uses your last-used plan (or `YNAB_PLAN_ID`, if set), so most conversations never need to look up an ID.
 
-### Read Tools (13)
+### Read Tools (16)
 
 | Tool | Description |
 |------|-------------|
@@ -23,6 +23,7 @@ Every tool takes an optional `plan_id`. When it's omitted the server uses your l
 | `list_accounts` | Accounts with balances, type, and reconciliation status |
 | `get_account` | One account: type, balances, last reconciliation, bank import state |
 | `list_categories` | Category groups and categories with IDs and amounts |
+| `get_category` | One category for the current or a given month: amounts, note and target |
 | `get_month_summary` | Income, assigned, activity, Ready to Assign, and per-category breakdown for a month |
 | `list_transactions` | Transactions by date range, account, category, or `unapproved`/`uncategorized`, including the original bank payee string when it differs |
 | `get_transaction` | Full transaction details, including split lines |
@@ -34,7 +35,7 @@ Every tool takes an optional `plan_id`. When it's omitted the server uses your l
 | `monthly_trends` | Month-by-month income, assigned, activity, Ready to Assign, and age of money, with averages |
 | `recurring_charges` | Charges and deposits that repeat on a schedule (subscriptions, loan payments, payroll), with cadence, typical amount, next expected date and monthly equivalent |
 
-### Write Tools (12)
+### Write Tools (17)
 
 | Tool | Description |
 |------|-------------|
@@ -46,13 +47,19 @@ Every tool takes an optional `plan_id`. When it's omitted the server uses your l
 | `merge_payees` | Move every transaction from one or more payees to another (`dry_run` to preview) |
 | `set_category_assigned` | Set a category's assigned amount for a month |
 | `move_category_assigned` | Move money between two categories for a month |
+| `create_category_group` | Create a category group |
+| `update_category_group` | Rename a category group |
+| `create_category` | Create a category in a group, optionally with a note and a target |
+| `update_category` | Rename a category, change its note, move it to another group, or set or remove its target |
 | `create_account` | Create an unlinked on-budget or tracking account |
 | `reconcile_account` | Reconcile to a statement balance: add a balance adjustment if needed and lock cleared transactions (`dry_run` to preview) |
 | `create_scheduled_transaction` | Schedule a future or recurring transaction or transfer |
 | `update_scheduled_transaction` | Change a scheduled transaction, keeping the fields you don't pass |
 | `delete_scheduled_transaction` | Stop a scheduled transaction (marked destructive) |
 
-YNAB doesn't allow editing the lines of a transaction that is already split. `update_transaction` can split an unsplit transaction, but to change an existing split, delete and recreate it. For the same reason, `merge_payees` leaves split lines on their old payee and lists them, and `update_scheduled_transaction` refuses scheduled splits. The API can't delete payees, so merged-away payees stay in the list with no transactions.
+YNAB doesn't allow editing the lines of a transaction that is already split. `update_transaction` can split an unsplit transaction, but to change an existing split, delete and recreate it. For the same reason, `merge_payees` leaves split lines on their old payee and lists them, and `update_scheduled_transaction` refuses scheduled splits. SwiftYNAB can't delete payees yet (the API added it), so merged-away payees stay in the list with no transactions. The API also can't hide, reorder or delete categories and groups.
+
+See [api-coverage.md](api-coverage.md) for which YNAB API endpoints each tool uses and what isn't covered yet.
 
 Write tools are hidden entirely when `YNAB_READ_ONLY` is set.
 
